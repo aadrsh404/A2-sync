@@ -1,0 +1,406 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import Navbar from './components/Navbar.jsx';
+import LobbyModal from './components/LobbyModal.jsx';
+import PlayerStage from './components/PlayerStage.jsx';
+import ChatAndQueue from './components/ChatAndQueue.jsx';
+import Footer from './components/Footer.jsx';
+import Snowfall from './components/Snowfall.jsx';
+import { createSyncSocket } from './lib/socket.js';
+
+function getRoomFromUrl() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const r = params.get('room');
+    if (r) return r.trim().toUpperCase();
+  } catch {
+    // Ignore
+  }
+  return '';
+}
+
+function updateUrlWithRoom(code) {
+  try {
+    const url = new URL(window.location.href);
+    if (code) {
+      url.searchParams.set('room', code);
+    } else {
+      url.searchParams.delete('room');
+    }
+    window.history.replaceState({}, '', url.toString());
+  } catch {
+    // Ignore
+  }
+}
+
+export default function App() {
+  const socketRef = useRef(null);
+  const urlRoom = useMemo(() => getRoomFromUrl(), []);
+
+  const [connected, setConnected] = useState(false);
+  const [clockOffset, setClockOffset] = useState(0);
+  const [roomId, setRoomId] = useState('');
+  const [self, setSelf] = useState({ id: '', name: 'Aadu' });
+  const [participants, setParticipants] = useState([]);
+  const [typingMap, setTypingMap] = useState({});
+  const [playback, setPlayback] = useState({
+    videoId: null,
+    title: '',
+    author: '',
+    thumbnail: '',
+    duration: '',
+    isPlaying: false,
+    currentTime: 0,
+    serverTime: Date.now(),
+  });
+  const [playbackVersion, setPlaybackVersion] = useState(0);
+  const [liveTime, setLiveTime] = useState(0);
+  const [queue, setQueue] = useState([]);
+  const [radioMode, setRadioMode] = useState(true);
+  const [sleepEndsAt, setSleepEndsAt] = useState(null);
+  const [ambientLight, setAmbientLight] = useState(true);
+  const [messages, setMessages] = useState([]);
+  const [reactions, setReactions] = useState([]);
+  const [moments, setMoments] = useState([]);
+  const [vibeMode, setVibeMode] = useState(false);
+  const [lobbyOpen, setLobbyOpen] = useState(true);
+  const [toast, setToast] = useState('');
+  const toastTimerRef = useRef(null);
+  const lastRoomRef = useRef({ roomId: '', name: 'Aadu' });
+
+  function showToast(text) {
+    setToast(text);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(''), 2600);
+  }
+
+  useEffect(() => {
+    const socket = createSyncSocket();
+    socketRef.current = socket;
+
+    function calibrateClock() {
+      const sent = Date.now();
+      socket.emit('time:ping', sent, (res) => {
+        if (!res?.serverTime) return;
+        const rtt = Date.now() - sent;
+        setClockOffset(res.serverTime + rtt / 2 - Date.now());
+      });
+    }
+
+    socket.on('connect', () => {
+      setConnected(true);
+      calibrateClock();
+      if (lastRoomRef.current.roomId) {
+        socket.emit('room:join', {
+          roomId: lastRoomRef.current.roomId,
+          name: lastRoomRef.current.name,
+        });
+      }
+    });
+
+    socket.on('disconnect', () => {
+      setConnected(false);
+    });
+
+    socket.on('room:joined', ({ room, self: joinedSelf, serverTime }) => {
+      if (serverTime) setClockOffset(serverTime - Date.now());
+      setRoomId(room.id);
+      setSelf(joinedSelf);
+      setParticipants(room.participants || []);
+      setPlayback({ ...room.playback, _forceSeek: true });
+      setPlaybackVersion((v) => v + 1);
+      setQueue(room.queue || []);
+      setRadioMode(room.radioMode !== false);
+      setSleepEndsAt(room.sleepEndsAt || null);
+      setMessages(room.messages || []);
+      setTypingMap({});
+      setLobbyOpen(false);
+      lastRoomRef.current = { roomId: room.id, name: joinedSelf.name };
+      updateUrlWithRoom(room.id);
+      try {
+        localStorage.setItem('a2sync_name', joinedSelf.name);
+      } catch {
+        // Ignore
+      }
+      showToast(`Joined room ${room.id}`);
+    });
+
+    socket.on('room:participants', (list) => setParticipants(list || []));
+    socket.on('room:settings', ({ radioMode: nextRadio }) => {
+      if (typeof nextRadio === 'boolean') setRadioMode(nextRadio);
+    });
+    socket.on('sleep:updated', ({ sleepEndsAt: nextSleep }) => {
+      setSleepEndsAt(nextSleep || null);
+    });
+    socket.on('room:error', (err) => showToast(err?.message || 'Room error'));
+
+    socket.on('player:state', ({ playback: nextPlayback, forceSeek }) => {
+      if (!nextPlayback) return;
+      setPlayback({ ...nextPlayback, _forceSeek: Boolean(forceSeek) });
+      setPlaybackVersion((v) => v + 1);
+    });
+
+    socket.on('queue:updated', (nextQueue) => setQueue(nextQueue || []));
+
+    socket.on('chat:message', (msg) => {
+      setMessages((prev) => [...prev.slice(-199), msg]);
+    });
+
+    socket.on('chat:reaction', ({ messageId, reactions: nextReactions }) => {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === messageId ? { ...m, reactions: nextReactions || {} } : m))
+      );
+    });
+
+    socket.on('chat:typing', ({ id, name, isTyping }) => {
+      setTypingMap((prev) => {
+        const next = { ...prev };
+        if (isTyping) next[id] = name;
+        else delete next[id];
+        return next;
+      });
+    });
+
+    socket.on('reaction:burst', (rx) => {
+      setReactions((prev) => [...prev.slice(-24), rx]);
+      setTimeout(() => {
+        setReactions((prev) => prev.filter((item) => item.id !== rx.id));
+      }, (rx.duration || 2400) + 150);
+    });
+
+    socket.on('moment:burst', (mm) => {
+      try {
+        navigator.vibrate?.(mm.type === 'miss' ? [45, 40, 80] : [90, 50, 90]);
+      } catch {
+        // Ignore on unsupported devices
+      }
+      setMoments((prev) => [...prev.slice(-2), mm]);
+      setTimeout(() => {
+        setMoments((prev) => prev.filter((item) => item.id !== mm.id));
+      }, 3600);
+    });
+
+    const pingInterval = setInterval(() => {
+      if (socket.connected) calibrateClock();
+    }, 30000);
+
+    try {
+      const savedName = localStorage.getItem('a2sync_name');
+      if (savedName) setSelf((s) => ({ ...s, name: savedName }));
+    } catch {
+      // Ignore
+    }
+
+    return () => {
+      clearInterval(pingInterval);
+      socket.disconnect();
+    };
+  }, []);
+
+  function handleCreateRoom(name) {
+    socketRef.current?.emit('room:create', { name });
+  }
+
+  function handleJoinRoom(code, name) {
+    socketRef.current?.emit('room:join', { roomId: code, name });
+  }
+
+  function handlePlayNow(track) {
+    if (!roomId) {
+      setLobbyOpen(true);
+      return;
+    }
+    socketRef.current?.emit('player:load', { roomId, track, autoplay: true });
+  }
+
+  function handleQueueAdd(track) {
+    if (!roomId) {
+      setLobbyOpen(true);
+      return;
+    }
+    socketRef.current?.emit('queue:add', { roomId, track });
+    showToast(`Queued "${track.title.slice(0, 26)}${track.title.length > 26 ? '…' : ''}"`);
+  }
+
+  function handlePlayEmit(currentTime) {
+    if (!roomId) return;
+    socketRef.current?.emit('player:play', { roomId, currentTime });
+  }
+
+  function handlePauseEmit(currentTime) {
+    if (!roomId) return;
+    socketRef.current?.emit('player:pause', { roomId, currentTime });
+  }
+
+  function handleSeekEmit(currentTime) {
+    if (!roomId) return;
+    socketRef.current?.emit('player:seek', {
+      roomId,
+      currentTime,
+      isPlaying: Boolean(playback.isPlaying),
+    });
+  }
+
+  function handleEndedEmit(videoId) {
+    if (!roomId) return;
+    socketRef.current?.emit('player:ended', { roomId, videoId });
+  }
+
+  function handleNextEmit() {
+    if (!roomId) return;
+    socketRef.current?.emit('queue:playNext', { roomId });
+  }
+
+  function handleToggleRadio() {
+    if (!roomId) {
+      setRadioMode((v) => !v);
+      return;
+    }
+    socketRef.current?.emit('room:radio', { roomId, enabled: !radioMode });
+  }
+
+  function handleSetSleepTimer(minutes) {
+    if (!roomId) {
+      showToast('Join a room first to set a sleep timer');
+      return;
+    }
+    socketRef.current?.emit('sleep:set', { roomId, minutes });
+  }
+
+  function handlePlayQueueItem(queueId) {
+    if (!roomId) return;
+    socketRef.current?.emit('queue:playNext', { roomId, queueId });
+  }
+
+  function handleRemoveQueueItem(queueId) {
+    if (!roomId) return;
+    socketRef.current?.emit('queue:remove', { roomId, queueId });
+  }
+
+  function handleResync() {
+    socketRef.current?.emit('sync:request');
+    showToast('Resynced with room clock');
+  }
+
+  function handleSendMessage(text, replyTo = null) {
+    if (!roomId) return;
+    socketRef.current?.emit('chat:send', { roomId, text, replyTo });
+  }
+
+  function handleReactToMessage(messageId, emoji) {
+    if (!roomId) return;
+    socketRef.current?.emit('chat:react', { roomId, messageId, emoji });
+  }
+
+  function handleTypingChange(isTyping) {
+    if (!roomId) return;
+    socketRef.current?.emit('chat:typing', { roomId, isTyping });
+  }
+
+  function handleReaction(emoji) {
+    if (!roomId) {
+      showToast('Join a room first to react live');
+      return;
+    }
+    socketRef.current?.emit('reaction:send', { roomId, emoji });
+  }
+
+  function handleMoment(type) {
+    if (!roomId) {
+      showToast('Join a room first to send a moment');
+      return;
+    }
+    socketRef.current?.emit('moment:send', { roomId, type });
+  }
+
+  async function handleCopyRoomLink() {
+    const link = roomId
+      ? `${window.location.origin}/?room=${encodeURIComponent(roomId)}`
+      : window.location.origin;
+    try {
+      await navigator.clipboard.writeText(link);
+      showToast(`Copied invite link for ${roomId}`);
+    } catch {
+      showToast(link);
+    }
+  }
+
+  const typingUsers = Object.entries(typingMap)
+    .filter(([id]) => id !== self.id)
+    .map(([, name]) => name);
+
+  return (
+    <div className="app-shell">
+      <Snowfall />
+      <Navbar
+        roomId={roomId}
+        participants={participants}
+        selfName={self.name}
+        vibeMode={vibeMode}
+        onToggleVibe={() => setVibeMode((v) => !v)}
+        onOpenLobby={() => setLobbyOpen(true)}
+        onPlayNow={handlePlayNow}
+        onQueueAdd={handleQueueAdd}
+      />
+
+      <main className="main-workspace">
+        <PlayerStage
+          playback={playback}
+          playbackVersion={playbackVersion}
+          clockOffset={clockOffset}
+          participants={participants}
+          queueCount={queue.length}
+          radioMode={radioMode}
+          sleepEndsAt={sleepEndsAt}
+          ambientLight={ambientLight}
+          vibeMode={vibeMode}
+          reactions={reactions}
+          moments={moments}
+          onPlayEmit={handlePlayEmit}
+          onPauseEmit={handlePauseEmit}
+          onSeekEmit={handleSeekEmit}
+          onEndedEmit={handleEndedEmit}
+          onNextEmit={handleNextEmit}
+          onToggleRadio={handleToggleRadio}
+          onSetSleepTimer={handleSetSleepTimer}
+          onToggleAmbient={() => setAmbientLight((v) => !v)}
+          onResync={handleResync}
+          onLoadStarter={handlePlayNow}
+          onReaction={handleReaction}
+          onMoment={handleMoment}
+          onToggleVibe={() => setVibeMode((v) => !v)}
+          onTimeTick={setLiveTime}
+        />
+
+        <ChatAndQueue
+          messages={messages}
+          queue={queue}
+          selfId={self.id}
+          playback={playback}
+          liveTime={liveTime}
+          typingUsers={typingUsers}
+          onSendMessage={handleSendMessage}
+          onReactToMessage={handleReactToMessage}
+          onTypingChange={handleTypingChange}
+          onPlayQueueItem={handlePlayQueueItem}
+          onRemoveQueueItem={handleRemoveQueueItem}
+          onSeekToTime={handleSeekEmit}
+        />
+      </main>
+
+      <Footer roomId={roomId} connected={connected} onCopyRoom={handleCopyRoomLink} />
+
+      <LobbyModal
+        isOpen={lobbyOpen}
+        roomId={roomId}
+        initialRoomCode={urlRoom}
+        selfName={self.name}
+        onClose={() => setLobbyOpen(false)}
+        onCreateRoom={handleCreateRoom}
+        onJoinRoom={handleJoinRoom}
+        onToast={showToast}
+      />
+
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}

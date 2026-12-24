@@ -1,0 +1,489 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  MessageSquareHeart,
+  ListMusic,
+  AlignLeft,
+  Send,
+  Play,
+  Trash2,
+  Heart,
+  CornerUpLeft,
+  SmilePlus,
+  X,
+  Loader2,
+} from 'lucide-react';
+
+const MSG_REACTIONS = ['❤️', '😂', '🥺', '🔥', '✨'];
+
+function formatClock(ts) {
+  try {
+    return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+export default function ChatAndQueue({
+  messages,
+  queue,
+  selfId,
+  playback,
+  liveTime,
+  typingUsers,
+  onSendMessage,
+  onReactToMessage,
+  onTypingChange,
+  onPlayQueueItem,
+  onRemoveQueueItem,
+  onSeekToTime,
+}) {
+  const [tab, setTab] = useState('chat');
+  const [draft, setDraft] = useState('');
+  const [replyTo, setReplyTo] = useState(null);
+  const [pickerMsgId, setPickerMsgId] = useState(null);
+
+  const [lyricsState, setLyricsState] = useState({
+    videoId: null,
+    loading: false,
+    found: false,
+    synced: false,
+    trackName: '',
+    artistName: '',
+    lines: [],
+    plainLyrics: '',
+  });
+
+  const endRef = useRef(null);
+  const activeLyricRef = useRef(null);
+  const inputRef = useRef(null);
+  const typingTimerRef = useRef(null);
+
+  useEffect(() => {
+    if (tab === 'chat') {
+      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [messages.length, tab]);
+
+  // Fetch synced lyrics whenever track changes
+  useEffect(() => {
+    const videoId = playback?.videoId;
+    if (!videoId) {
+      setLyricsState({
+        videoId: null,
+        loading: false,
+        found: false,
+        synced: false,
+        trackName: '',
+        artistName: '',
+        lines: [],
+        plainLyrics: '',
+      });
+      return;
+    }
+
+    let cancelled = false;
+    setLyricsState((prev) => ({ ...prev, videoId, loading: true, found: false, lines: [], plainLyrics: '' }));
+
+    fetch(
+      `/api/lyrics?title=${encodeURIComponent(playback.title || '')}&artist=${encodeURIComponent(
+        playback.author || ''
+      )}`
+    )
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        setLyricsState({
+          videoId,
+          loading: false,
+          found: Boolean(data.found),
+          synced: Boolean(data.synced && data.lines?.length > 0),
+          trackName: data.trackName || playback.title,
+          artistName: data.artistName || playback.author,
+          lines: Array.isArray(data.lines) ? data.lines : [],
+          plainLyrics: data.plainLyrics || '',
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setLyricsState({
+          videoId,
+          loading: false,
+          found: false,
+          synced: false,
+          trackName: playback.title,
+          artistName: playback.author,
+          lines: [],
+          plainLyrics: '',
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [playback?.videoId, playback?.title, playback?.author]);
+
+  // Determine currently active lyric line
+  const activeLyricIndex = useMemo(() => {
+    if (!lyricsState.synced || lyricsState.lines.length === 0) return -1;
+    let idx = -1;
+    for (let i = 0; i < lyricsState.lines.length; i++) {
+      if (lyricsState.lines[i].time <= liveTime + 0.35) {
+        idx = i;
+      } else {
+        break;
+      }
+    }
+    return idx;
+  }, [lyricsState.synced, lyricsState.lines, liveTime]);
+
+  useEffect(() => {
+    if (tab === 'lyrics' && activeLyricRef.current) {
+      activeLyricRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [activeLyricIndex, tab]);
+
+  function handleDraftChange(e) {
+    const val = e.target.value;
+    setDraft(val);
+    onTypingChange(Boolean(val.trim()));
+
+    if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+    typingTimerRef.current = setTimeout(() => {
+      onTypingChange(false);
+    }, 1800);
+  }
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    onSendMessage(text, replyTo);
+    setDraft('');
+    setReplyTo(null);
+    onTypingChange(false);
+    if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+  }
+
+  function startReply(msg) {
+    setReplyTo({
+      id: msg.id,
+      sender: msg.sender,
+      text: msg.text.slice(0, 120),
+    });
+    setPickerMsgId(null);
+    inputRef.current?.focus();
+  }
+
+  const typingText =
+    typingUsers.length === 1
+      ? `${typingUsers[0]} is typing...`
+      : typingUsers.length > 1
+      ? `${typingUsers.join(' & ')} are typing...`
+      : '';
+
+  return (
+    <aside className="side-panel">
+      {/* Clean 3-tab Bar: Chat | Queue | Lyrics */}
+      <div className="panel-tabs">
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'chat' ? 'tab-btn--active' : ''}`}
+          onClick={() => setTab('chat')}
+        >
+          <MessageSquareHeart size={14} />
+          Chat
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'queue' ? 'tab-btn--active' : ''}`}
+          onClick={() => setTab('queue')}
+        >
+          <ListMusic size={14} />
+          Queue
+          {queue.length > 0 && <span className="tab-badge">{queue.length}</span>}
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'lyrics' ? 'tab-btn--active' : ''}`}
+          onClick={() => setTab('lyrics')}
+        >
+          <AlignLeft size={14} />
+          Lyrics
+          {lyricsState.synced && <span className="lyrics-dot" />}
+        </button>
+      </div>
+
+      {tab === 'chat' && (
+        <>
+          <div className="chat-messages" onClick={() => pickerMsgId && setPickerMsgId(null)}>
+            {messages.length <= 1 && (
+              <div className="chat-welcome">
+                <Heart size={18} color="#fb7185" fill="rgba(251, 113, 133, 0.2)" />
+                <span>Send a note, reply, or react while listening together</span>
+              </div>
+            )}
+
+            {messages.map((msg) => {
+              if (msg.type === 'system') {
+                return (
+                  <div className="sys-msg" key={msg.id}>
+                    {msg.text}
+                  </div>
+                );
+              }
+              const isSelf = msg.senderId === selfId;
+              const isAnshi = msg.sender?.toLowerCase() === 'anshi';
+              const reactionEntries = Object.entries(msg.reactions || {}).filter(
+                ([, names]) => Array.isArray(names) && names.length > 0
+              );
+
+              return (
+                <div
+                  className={`chat-row ${isSelf ? 'chat-row--self' : ''} ${
+                    isAnshi ? 'chat-row--anshi' : 'chat-row--aadu'
+                  }`}
+                  key={msg.id}
+                >
+                  <span className="chat-sender">{msg.sender}</span>
+
+                  <div className="chat-bubble-wrap">
+                    <div className="chat-bubble">
+                      {msg.replyTo && (
+                        <div className="chat-quote">
+                          <span className="chat-quote-sender">{msg.replyTo.sender}</span>
+                          <span className="chat-quote-text">{msg.replyTo.text}</span>
+                        </div>
+                      )}
+                      <div>{msg.text}</div>
+                    </div>
+
+                    <div className="chat-msg-actions">
+                      <button
+                        type="button"
+                        className="msg-action-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPickerMsgId(pickerMsgId === msg.id ? null : msg.id);
+                        }}
+                        title="React"
+                        aria-label="React to message"
+                      >
+                        <SmilePlus size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="msg-action-btn"
+                        onClick={() => startReply(msg)}
+                        title="Reply"
+                        aria-label="Reply to message"
+                      >
+                        <CornerUpLeft size={13} />
+                      </button>
+                    </div>
+
+                    {pickerMsgId === msg.id && (
+                      <div
+                        className="msg-reaction-picker"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {MSG_REACTIONS.map((emoji) => (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => {
+                              onReactToMessage(msg.id, emoji);
+                              setPickerMsgId(null);
+                            }}
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {reactionEntries.length > 0 && (
+                    <div className="msg-reactions-row">
+                      {reactionEntries.map(([emoji, names]) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          className="msg-reaction-pill"
+                          title={names.join(', ')}
+                          onClick={() => onReactToMessage(msg.id, emoji)}
+                        >
+                          <span>{emoji}</span>
+                          {names.length > 1 && <span>{names.length}</span>}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <span className="chat-time">{formatClock(msg.timestamp)}</span>
+                </div>
+              );
+            })}
+            <div ref={endRef} />
+          </div>
+
+          <div className="typing-indicator" aria-live="polite">
+            {typingText && (
+              <>
+                <span className="typing-dots">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+                <span>{typingText}</span>
+              </>
+            )}
+          </div>
+
+          {replyTo && (
+            <div className="reply-preview-bar">
+              <CornerUpLeft size={13} color="#fb7185" style={{ flexShrink: 0 }} />
+              <div className="reply-preview-meta">
+                <span className="reply-preview-name">Replying to {replyTo.sender}</span>
+                <span className="reply-preview-text">{replyTo.text}</span>
+              </div>
+              <button
+                type="button"
+                className="reply-cancel-btn"
+                onClick={() => setReplyTo(null)}
+                aria-label="Cancel reply"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
+
+          <form className="chat-composer" onSubmit={handleSubmit}>
+            <input
+              ref={inputRef}
+              type="text"
+              className="chat-input"
+              value={draft}
+              onChange={handleDraftChange}
+              placeholder={replyTo ? `Reply to ${replyTo.sender}...` : 'Write something sweet...'}
+              enterKeyHint="send"
+              maxLength={500}
+              aria-label="Send a chat message"
+            />
+            <button type="submit" className="chat-send-btn" aria-label="Send message">
+              <Send size={16} />
+            </button>
+          </form>
+        </>
+      )}
+
+      {tab === 'queue' && (
+        <div className="queue-list">
+          {queue.length === 0 ? (
+            <div className="queue-empty">
+              <ListMusic size={26} color="#475569" />
+              <div>No songs queued yet</div>
+              <div style={{ fontSize: 12, color: '#64748b' }}>
+                Radio Mode will auto-play similar songs when this ends
+              </div>
+            </div>
+          ) : (
+            queue.map((item, idx) => (
+              <div className="queue-item" key={item.queueId}>
+                <span className="queue-index">{idx + 1}</span>
+                <img src={item.thumbnail} alt={item.title} loading="lazy" />
+                <div className="queue-item-meta">
+                  <div className="queue-item-title">{item.title}</div>
+                  <div className="queue-item-sub">
+                    {item.author} • {item.addedBy}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  <button
+                    type="button"
+                    className="ctrl-btn"
+                    style={{ width: 30, height: 30 }}
+                    onClick={() => onPlayQueueItem(item.queueId)}
+                    title="Play now"
+                    aria-label="Play queued item now"
+                  >
+                    <Play size={12} fill="currentColor" />
+                  </button>
+                  <button
+                    type="button"
+                    className="ctrl-btn"
+                    style={{ width: 30, height: 30 }}
+                    onClick={() => onRemoveQueueItem(item.queueId)}
+                    title="Remove from queue"
+                    aria-label="Remove from queue"
+                  >
+                    <Trash2 size={12} color="#fb7185" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === 'lyrics' && (
+        <div className="lyrics-panel">
+          {!playback?.videoId ? (
+            <div className="queue-empty">
+              <AlignLeft size={26} color="#475569" />
+              <div>Play a song to see live synced lyrics</div>
+            </div>
+          ) : lyricsState.loading ? (
+            <div className="queue-empty">
+              <Loader2 size={22} className="spin" color="#fb7185" />
+              <div>Finding synced lyrics...</div>
+            </div>
+          ) : lyricsState.synced ? (
+            <>
+              <div className="lyrics-header">
+                <span className="lyrics-track">{lyricsState.trackName}</span>
+                <span className="lyrics-artist">
+                  {lyricsState.artistName} • Tap a line to jump
+                </span>
+              </div>
+              <div className="lyrics-scroll">
+                {lyricsState.lines.map((line, idx) => {
+                  const isActive = idx === activeLyricIndex;
+                  const isPast = idx < activeLyricIndex;
+                  return (
+                    <button
+                      key={`${idx}-${line.time}`}
+                      ref={isActive ? activeLyricRef : null}
+                      type="button"
+                      className={`lyric-line ${isActive ? 'lyric-line--active' : ''} ${
+                        isPast ? 'lyric-line--past' : ''
+                      }`}
+                      onClick={() => onSeekToTime?.(line.time)}
+                    >
+                      {line.text}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          ) : lyricsState.found && lyricsState.plainLyrics ? (
+            <>
+              <div className="lyrics-header">
+                <span className="lyrics-track">{lyricsState.trackName}</span>
+                <span className="lyrics-artist">{lyricsState.artistName}</span>
+              </div>
+              <div className="lyrics-plain">{lyricsState.plainLyrics}</div>
+            </>
+          ) : (
+            <div className="queue-empty">
+              <AlignLeft size={26} color="#475569" />
+              <div>Lyrics aren&apos;t available for this video</div>
+              <div style={{ fontSize: 11.5, color: '#64748b' }}>
+                Try the official song version for live synced lyrics.
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </aside>
+  );
+}

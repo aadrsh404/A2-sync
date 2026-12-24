@@ -1,0 +1,405 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Heart,
+  Search,
+  X,
+  Play,
+  Plus,
+  Disc3,
+  Share2,
+  Loader2,
+  Sparkles,
+  ArrowUpLeft,
+} from 'lucide-react';
+import { extractYouTubeId } from '../lib/youtube';
+
+const MOOD_CHIPS = [
+  'Arijit Singh romantic songs',
+  'Hindi lofi night drive',
+  'Kesariya',
+  'Ed Sheeran Perfect',
+  'Punjabi love songs',
+  'Apocalypse Cigarettes After Sex',
+];
+
+export default function Navbar({
+  roomId,
+  participants,
+  selfName,
+  vibeMode,
+  onToggleVibe,
+  onOpenLobby,
+  onPlayNow,
+  onQueueAdd,
+}) {
+  const [query, setQuery] = useState('');
+  const [suggestions, setSuggestions] = useState([]);
+  const [results, setResults] = useState([]);
+  const [sourceLabel, setSourceLabel] = useState('');
+  const [note, setNote] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+  const searchDebounceRef = useRef(null);
+  const suggestDebounceRef = useRef(null);
+  const activeReqRef = useRef(0);
+
+  useEffect(() => {
+    function handleOutside(e) {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+    };
+  }, []);
+
+  async function runSuggest(term) {
+    const q = term.trim();
+    if (!q || extractYouTubeId(q)) {
+      setSuggestions([]);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/suggest?q=${encodeURIComponent(q)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      setSuggestions(Array.isArray(data.suggestions) ? data.suggestions : []);
+    } catch {
+      setSuggestions([]);
+    }
+  }
+
+  async function runSearch(searchTerm) {
+    const q = searchTerm.trim();
+    if (!q) {
+      setResults([]);
+      setNote('');
+      setSourceLabel('');
+      setLoading(false);
+      return;
+    }
+    const reqId = ++activeReqRef.current;
+    setLoading(true);
+    setOpen(true);
+    setNote('');
+
+    try {
+      const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+      if (!res.ok) throw new Error('Search request failed');
+      const data = await res.json();
+      if (reqId !== activeReqRef.current) return;
+      setResults(Array.isArray(data.items) ? data.items : []);
+      setSourceLabel(
+        data.source === 'youtube' || data.source === 'api' || data.source === 'oembed'
+          ? 'Live YouTube'
+          : 'Suggested'
+      );
+      setNote(data.note || '');
+    } catch {
+      if (reqId !== activeReqRef.current) return;
+      const id = extractYouTubeId(q);
+      if (id) {
+        setResults([
+          {
+            videoId: id,
+            title: `YouTube Video (${id})`,
+            author: 'Direct Link',
+            duration: '',
+            thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+          },
+        ]);
+        setSourceLabel('Direct Link');
+      } else {
+        setResults([]);
+        setNote('Could not reach search right now. Paste a YouTube link directly.');
+      }
+    } finally {
+      if (reqId === activeReqRef.current) setLoading(false);
+    }
+  }
+
+  function handleInputChange(e) {
+    const val = e.target.value;
+    setQuery(val);
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    if (suggestDebounceRef.current) clearTimeout(suggestDebounceRef.current);
+
+    if (!val.trim()) {
+      setSuggestions([]);
+      setResults([]);
+      setNote('');
+      setSourceLabel('');
+      return;
+    }
+
+    setOpen(true);
+
+    if (extractYouTubeId(val)) {
+      setSuggestions([]);
+      runSearch(val);
+      return;
+    }
+
+    // Fast real-time YouTube autocomplete
+    suggestDebounceRef.current = setTimeout(() => {
+      runSuggest(val);
+    }, 120);
+
+    // Real-time YouTube video results as you type
+    searchDebounceRef.current = setTimeout(() => {
+      runSearch(val);
+    }, 320);
+  }
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    if (suggestDebounceRef.current) clearTimeout(suggestDebounceRef.current);
+    setSuggestions([]);
+    runSearch(query);
+  }
+
+  function handlePickSuggestion(text) {
+    setQuery(text);
+    setSuggestions([]);
+    runSearch(text);
+  }
+
+  function handleSelectPlay(track) {
+    onPlayNow(track);
+    setOpen(false);
+    setQuery('');
+    setSuggestions([]);
+  }
+
+  function handleSelectQueue(track) {
+    onQueueAdd(track);
+    setOpen(false);
+    setQuery('');
+    setSuggestions([]);
+  }
+
+  const uniqueNames = Array.from(new Set(participants.map((p) => p.name).filter(Boolean)));
+  const isSyncedWithPartner = participants.length >= 2;
+  const partnerLabel = (() => {
+    if (!roomId) return 'Private Space';
+    if (!isSyncedWithPartner) return 'Waiting for partner to join...';
+    const pairText =
+      uniqueNames.length >= 2
+        ? `${uniqueNames[0]} & ${uniqueNames[1]}`
+        : `${selfName || 'Aadu'} & Partner`;
+    return `Synced Live • ${pairText} Connected`;
+  })();
+
+  return (
+    <header className="navbar">
+      <div className="navbar-top">
+        {/* Clean Brand Identity */}
+        <div className="brand-group">
+          <div className="logo-badge logo-badge--sm" title="A2Sync">
+            <img src="/logo.png?v=1111" alt="A2Sync logo" />
+          </div>
+          <div className="brand-meta">
+            <span className="brand-name">A2Sync</span>
+            <span className="credit-pill credit-pill--subtle">
+              <Heart size={9} className="heart-icon" fill="currentColor" />
+              Built by Aadu &amp; Anshi
+            </span>
+          </div>
+        </div>
+
+        {/* Clean Status + Compact Actions */}
+        <div className="nav-right">
+          <div
+            className={`partner-pill ${isSyncedWithPartner ? 'partner-pill--synced' : ''}`}
+            role="status"
+            aria-live="polite"
+          >
+            <span className={`status-dot ${isSyncedWithPartner ? 'status-dot--live' : ''}`} />
+            <span className="partner-pill-text">{partnerLabel}</span>
+          </div>
+
+          <button
+            type="button"
+            className={`icon-pill-btn ${vibeMode ? 'icon-pill-btn--active' : ''}`}
+            onClick={onToggleVibe}
+            title="Toggle cozy Music Vibe Mode"
+          >
+            <Disc3 size={14} />
+            <span className="hide-xs">{vibeMode ? 'Vibe On' : 'Vibe'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="icon-pill-btn icon-pill-btn--rose"
+            onClick={onOpenLobby}
+            title="Room lobby & invite link"
+          >
+            <Share2 size={14} />
+            {roomId ? <span className="room-code-chip">{roomId}</span> : <span>Invite</span>}
+          </button>
+        </div>
+      </div>
+
+      {/* Spacious Dedicated Real-Time YouTube Search Row */}
+      <div className="navbar-search-row">
+        <div className="search-wrap" ref={wrapRef}>
+          <form className="search-box" onSubmit={handleSubmit}>
+            <Search size={16} color="#94a3b8" style={{ flexShrink: 0 }} />
+            <input
+              type="search"
+              enterKeyHint="search"
+              value={query}
+              onChange={handleInputChange}
+              onFocus={() => setOpen(true)}
+              placeholder="Search any song on YouTube or paste a link..."
+              aria-label="Search YouTube song or paste URL"
+            />
+            {loading && <Loader2 size={15} className="spin" color="#38bdf8" style={{ flexShrink: 0 }} />}
+            {query && (
+              <button
+                type="button"
+                className="search-clear-btn"
+                onClick={() => {
+                  setQuery('');
+                  setSuggestions([]);
+                  setResults([]);
+                  setNote('');
+                  setSourceLabel('');
+                }}
+                aria-label="Clear search"
+              >
+                <X size={14} />
+              </button>
+            )}
+            <button type="submit" className="search-submit-btn">
+              Play Search
+            </button>
+          </form>
+
+          {open && (
+            <div className="search-dropdown" role="listbox">
+              {/* Couple mood chips when input is empty */}
+              {!query.trim() && (
+                <div className="mood-section">
+                  <div className="search-dropdown-header">
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <Heart size={11} color="#fb7185" fill="#fb7185" />
+                      Romantic Picks for Aadu &amp; Anshi
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setOpen(false)}
+                      className="dropdown-close-btn"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  <div className="mood-chips">
+                    {MOOD_CHIPS.map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        className="mood-chip"
+                        onClick={() => handlePickSuggestion(chip)}
+                      >
+                        <Sparkles size={11} color="#fb7185" />
+                        {chip}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Live YouTube Autocomplete Suggestions */}
+              {query.trim() && suggestions.length > 0 && (
+                <div className="suggest-list">
+                  {suggestions.map((text) => (
+                    <button
+                      key={text}
+                      type="button"
+                      className="suggest-item"
+                      onClick={() => handlePickSuggestion(text)}
+                    >
+                      <Search size={13} color="#64748b" />
+                      <span>{text}</span>
+                      <ArrowUpLeft size={13} color="#475569" style={{ marginLeft: 'auto' }} />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Real-Time Video Results */}
+              {query.trim() && (
+                <>
+                  <div className="search-dropdown-header" style={{ paddingTop: suggestions.length ? 10 : 6 }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <span className={`live-mini-dot ${sourceLabel === 'Live YouTube' ? 'live-mini-dot--on' : ''}`} />
+                      {loading
+                        ? 'Searching YouTube live...'
+                        : `${results.length} ${sourceLabel || 'Results'}`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setOpen(false)}
+                      className="dropdown-close-btn"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  {note && <div className="search-note">{note}</div>}
+
+                  {!loading && results.length === 0 && !note && (
+                    <div className="search-empty-text">
+                      Type a song name or paste any YouTube URL.
+                    </div>
+                  )}
+
+                  {results.map((item) => (
+                    <div className="search-result-item" key={item.videoId}>
+                      <button
+                        type="button"
+                        className="search-thumb-btn"
+                        onClick={() => handleSelectPlay(item)}
+                        title="Play now for both"
+                      >
+                        <img src={item.thumbnail} alt={item.title} loading="lazy" />
+                        {item.duration && <span className="search-duration">{item.duration}</span>}
+                      </button>
+                      <div className="search-meta">
+                        <div className="search-title">{item.title}</div>
+                        <div className="search-author">{item.author}</div>
+                      </div>
+                      <div className="search-actions">
+                        <button
+                          type="button"
+                          className="btn-play-now"
+                          onClick={() => handleSelectPlay(item)}
+                        >
+                          <Play size={11} fill="currentColor" /> Play
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-queue-add"
+                          onClick={() => handleSelectQueue(item)}
+                        >
+                          <Plus size={11} /> Queue
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+}

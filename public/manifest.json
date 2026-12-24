@@ -1,0 +1,25 @@
+{
+  "name": "A2Sync — Aadu & Anshi",
+  "short_name": "A2Sync",
+  "description": "Real-time YouTube Watch Party & Together Music Listening built by Aadu & Anshi.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#07090F",
+  "theme_color": "#07090F",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+import React, { useMemo } from 'react';
+
+const FLAKE_COUNT = 34;
+
+/**
+ * Lightweight, romantic snowfall overlay.
+ * GPU-accelerated CSS animations with pointer-events: none for smooth iPhone performance.
+ */
+export default function Snowfall() {
+  const flakes = useMemo(
+    () =>
+      Array.from({ length: FLAKE_COUNT }).map((_, i) => {
+        const size = 2.2 + ((i * 1.7) % 3.8);
+        const left = ((i * 29.3 + 7) % 100).toFixed(2);
+        const duration = (11 + ((i * 3.1) % 13)).toFixed(2);
+        const delay = (-((i * 1.9) % 18)).toFixed(2);
+        const drift = (((i % 2 === 0 ? 1 : -1) * (16 + ((i * 7) % 34)))).toFixed(0);
+        const opacity = (0.18 + ((i * 0.13) % 0.42)).toFixed(2);
+        const blur = size > 4.6 ? '1px' : '0px';
+
+        return {
+          id: i,
+          style: {
+            left: `${left}%`,
+            width: `${size.toFixed(1)}px`,
+            height: `${size.toFixed(1)}px`,
+            opacity,
+            filter: blur !== '0px' ? `blur(${blur})` : undefined,
+            '--snow-drift': `${drift}px`,
+            animationDuration: `${duration}s`,
+            animationDelay: `${delay}s`,
+          },
+        };
+      }),
+    []
+  );
+
+  return (
+    <div className="snowfall-layer" aria-hidden="true">
+      {flakes.map((flake) => (
+        <span key={flake.id} className="snowflake" style={flake.style} />
+      ))}
+    </div>
+  );
+}
