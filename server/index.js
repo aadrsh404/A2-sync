@@ -31,9 +31,33 @@ const io = new Server(server, {
     origin: '*',
     methods: ['GET', 'POST'],
   },
-  pingInterval: 15000,
-  pingTimeout: 20000,
+  pingInterval: 10000,
+  pingTimeout: 15000,
+  perMessageDeflate: false, // Lower CPU & latency for tiny sync packets
 });
+
+// Lightweight TTL cache for ultra-fast repeated YouTube search / autocomplete
+const searchCache = new Map();
+const suggestCache = new Map();
+const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
+
+function getCached(map, key) {
+  const entry = map.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    map.delete(key);
+    return null;
+  }
+  return entry.value;
+}
+
+function setCached(map, key, value, maxEntries = 150) {
+  if (map.size >= maxEntries) {
+    const oldestKey = map.keys().next().value;
+    map.delete(oldestKey);
+  }
+  map.set(key, { value, expiresAt: Date.now() + SEARCH_CACHE_TTL_MS });
+}
 
 // ---------------------------------------------------------------------------
 // Room Store & Helpers
@@ -731,7 +755,12 @@ app.get('/api/lyrics', async (req, res) => {
 app.get('/api/suggest', async (req, res) => {
   try {
     const q = String(req.query.q || '').trim();
+    if (!q) return res.json({ suggestions: [] });
+    const cacheKey = q.toLowerCase();
+    const cached = getCached(suggestCache, cacheKey);
+    if (cached) return res.json({ suggestions: cached });
     const suggestions = await fetchYouTubeSuggestions(q);
+    if (suggestions.length > 0) setCached(suggestCache, cacheKey, suggestions);
     res.json({ suggestions });
   } catch {
     res.json({ suggestions: [] });
@@ -741,7 +770,15 @@ app.get('/api/suggest', async (req, res) => {
 app.get('/api/search', async (req, res) => {
   try {
     const q = String(req.query.q || '').trim();
+    const cacheKey = q.toLowerCase();
+    if (q) {
+      const cached = getCached(searchCache, cacheKey);
+      if (cached) return res.json(cached);
+    }
     const result = await searchYouTube(q);
+    if (q && result?.source !== 'curated' && result?.items?.length > 0) {
+      setCached(searchCache, cacheKey, result);
+    }
     res.json(result);
   } catch (err) {
     res.status(500).json({ error: 'Search failed', details: err.message, items: [] });
@@ -883,6 +920,7 @@ io.on('connection', (socket) => {
       playback: getEffectivePlayback(room.playback),
       reason: 'load',
       actor: sender,
+      actorId: socket.id,
       forceSeek: true,
     });
     pushSystemMessage(room, `${sender} started playing "${track.title}"`);
@@ -906,6 +944,7 @@ io.on('connection', (socket) => {
       playback: getEffectivePlayback(room.playback),
       reason: 'play',
       actor: sender,
+      actorId: socket.id,
       forceSeek: Boolean(payload.forceSeek),
     });
   });
@@ -928,6 +967,7 @@ io.on('connection', (socket) => {
       playback: getEffectivePlayback(room.playback),
       reason: 'pause',
       actor: sender,
+      actorId: socket.id,
     });
   });
 
@@ -949,6 +989,7 @@ io.on('connection', (socket) => {
       playback: getEffectivePlayback(room.playback),
       reason: 'seek',
       actor: sender,
+      actorId: socket.id,
       forceSeek: true,
     });
   });

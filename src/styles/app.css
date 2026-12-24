@@ -1214,7 +1214,7 @@ button {
   margin-top: 10px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   flex-wrap: wrap;
   gap: 8px 12px;
   padding: 0 2px;
@@ -2452,6 +2452,278 @@ button {
 @media (prefers-reduced-motion: reduce) {
   .snowfall-layer {
     display: none;
+  }
+}
+
+/* ==========================================================================
+   iPhone / Mobile Precision Responsive Pass (375px - 680px)
+   Fixes header squeeze, crushed player controls, empty-stage height & GPU lag
+   ========================================================================== */
+.mobile-partner-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 760px;
+  margin: 8px auto 0;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.mobile-partner-strip--synced {
+  background: linear-gradient(135deg, rgba(251, 113, 133, 0.16), rgba(56, 189, 248, 0.12));
+  border-color: rgba(251, 113, 133, 0.36);
+  color: #fff1f2;
+}
+
+@media (min-width: 680px) {
+  .mobile-partner-strip {
+    display: none;
+  }
+}
+
+@media (max-width: 679px) {
+  .navbar {
+    padding: calc(8px + var(--safe-top)) calc(12px + var(--safe-right)) 9px
+      calc(12px + var(--safe-left));
+  }
+
+  .logo-badge--sm {
+    width: 34px;
+    height: 34px;
+  }
+
+  .brand-name {
+    font-size: 18px;
+  }
+
+  .credit-pill--subtle {
+    font-size: 9.5px;
+    padding: 1.5px 7px;
+    gap: 4px;
+  }
+
+  .nav-right {
+    gap: 5px;
+  }
+
+  .icon-pill-btn {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 11px;
+  }
+
+  .navbar-search-row {
+    margin: 9px auto 0;
+  }
+
+  .search-box {
+    height: 40px;
+    padding: 0 5px 0 12px;
+    gap: 7px;
+  }
+
+  .search-submit-btn {
+    height: 30px;
+    padding: 0 11px;
+    font-size: 11.5px;
+  }
+
+  .search-thumb-btn {
+    width: 72px;
+    height: 42px;
+  }
+
+  /* Keep main layout tight & completely free of horizontal overflow */
+  .main-workspace {
+    gap: 10px;
+    padding: 10px calc(10px + var(--safe-right)) 14px calc(10px + var(--safe-left));
+  }
+
+  /* Lighter GPU blur on iPhone Safari for silky smooth 60fps scrolling */
+  .ambient-halo {
+    inset: -8px;
+    filter: blur(26px) saturate(1.55);
+    opacity: 0.36;
+  }
+
+  .player-card {
+    border-radius: 18px;
+  }
+
+  /* Fit empty player stage cleanly inside 16:9 mobile frame (~205px tall) */
+  .player-empty {
+    padding: 10px 12px;
+  }
+
+  .couple-orbit {
+    gap: 7px;
+    margin-bottom: 8px;
+  }
+
+  .avatar-pill {
+    padding: 4px 11px;
+    font-size: 11.5px;
+  }
+
+  .heart-bridge {
+    width: 28px;
+    height: 28px;
+  }
+
+  .player-empty h3 {
+    font-size: 14.5px;
+    margin-bottom: 4px;
+  }
+
+  .player-empty p {
+    display: none;
+  }
+
+  .starter-chips {
+    gap: 5px;
+    padding: 0 2px;
+    margin-top: 6px;
+  }
+
+  .starter-chip {
+    padding: 5px 10px;
+    font-size: 11px;
+  }
+
+  /* Clean 2-row player control strip so song title is never crushed */
+  .player-bar {
+    padding: 9px 11px 10px;
+    gap: 7px;
+  }
+
+  .player-bar-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .now-playing-meta {
+    width: 100%;
+    text-align: center;
+  }
+
+  .now-playing-title {
+    font-size: 13px;
+  }
+
+  .now-playing-sub {
+    justify-content: center;
+    font-size: 10.5px;
+  }
+
+  .sync-controls {
+    width: 100%;
+    justify-content: space-between;
+    gap: 4px;
+  }
+
+  .ctrl-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .ctrl-btn--primary {
+    width: 40px;
+    height: 40px;
+  }
+
+  /* Single crisp centered row for all 7 reaction/moment buttons on iPhone */
+  .under-player-bar {
+    margin-top: 8px;
+    justify-content: center;
+  }
+
+  .under-left-group {
+    width: 100%;
+    justify-content: center;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .reaction-pill-row {
+    padding: 3px 5px;
+    gap: 2px;
+  }
+
+  .reaction-btn {
+    width: 32px;
+    height: 32px;
+    font-size: 16px;
+  }
+
+  .moment-btn-group {
+    gap: 5px;
+  }
+
+  .moment-pill-btn {
+    width: 34px;
+    height: 34px;
+    font-size: 16px;
+  }
+
+  /* Chat panel height balanced cleanly below sticky player */
+  .side-panel {
+    border-radius: 18px;
+    min-height: 300px;
+  }
+
+  .chat-messages {
+    min-height: 170px;
+    max-height: 42dvh;
+    padding: 10px 11px;
+  }
+
+  .chat-composer {
+    padding: 8px 9px max(10px, var(--safe-bottom));
+  }
+
+  .lyrics-panel {
+    min-height: 210px;
+    max-height: 44dvh;
+  }
+
+  .lobby-modal {
+    padding: 22px 16px 18px;
+    border-radius: 24px;
+    margin: auto;
+  }
+
+  .app-footer {
+    padding: 10px calc(12px + var(--safe-right)) max(12px, var(--safe-bottom))
+      calc(12px + var(--safe-left));
+  }
+
+  .footer-inner {
+    justify-content: center;
+    text-align: center;
+    gap: 6px 12px;
+    font-size: 11px;
+  }
+
+  /* Keep floating popovers cleanly inside mobile screen width */
+  .sleep-popover {
+    right: -40px;
+  }
+}
+
+@media (max-width: 767px) {
+  .navbar,
+  .side-panel,
+  .player-bar,
+  .app-footer {
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
   }
 }
 

@@ -78,12 +78,26 @@ export default function App() {
     socketRef.current = socket;
 
     function calibrateClock() {
-      const sent = Date.now();
-      socket.emit('time:ping', sent, (res) => {
-        if (!res?.serverTime) return;
-        const rtt = Date.now() - sent;
-        setClockOffset(res.serverTime + rtt / 2 - Date.now());
-      });
+      const samples = [];
+      let done = 0;
+      const runOne = () => {
+        const sent = Date.now();
+        socket.emit('time:ping', sent, (res) => {
+          if (res?.serverTime) {
+            const rtt = Date.now() - sent;
+            samples.push({ rtt, offset: res.serverTime + rtt / 2 - Date.now() });
+          }
+          done++;
+          if (done < 3) {
+            setTimeout(runOne, 120);
+          } else if (samples.length > 0) {
+            // Use the lowest-RTT sample for sharpest clock alignment on mobile networks
+            samples.sort((a, b) => a.rtt - b.rtt);
+            setClockOffset(samples[0].offset);
+          }
+        });
+      };
+      runOne();
     }
 
     socket.on('connect', () => {
@@ -133,9 +147,14 @@ export default function App() {
     });
     socket.on('room:error', (err) => showToast(err?.message || 'Room error'));
 
-    socket.on('player:state', ({ playback: nextPlayback, forceSeek }) => {
+    socket.on('player:state', ({ playback: nextPlayback, forceSeek, reason, actorId }) => {
       if (!nextPlayback) return;
-      setPlayback({ ...nextPlayback, _forceSeek: Boolean(forceSeek) });
+      setPlayback({
+        ...nextPlayback,
+        _forceSeek: Boolean(forceSeek),
+        _reason: reason || '',
+        _actorId: actorId || '',
+      });
       setPlaybackVersion((v) => v + 1);
     });
 
@@ -181,7 +200,7 @@ export default function App() {
 
     const pingInterval = setInterval(() => {
       if (socket.connected) calibrateClock();
-    }, 30000);
+    }, 15000);
 
     try {
       const savedName = localStorage.getItem('a2sync_name');
@@ -223,11 +242,23 @@ export default function App() {
 
   function handlePlayEmit(currentTime) {
     if (!roomId) return;
+    setPlayback((prev) => ({
+      ...prev,
+      isPlaying: true,
+      currentTime,
+      serverTime: Date.now() + clockOffset,
+    }));
     socketRef.current?.emit('player:play', { roomId, currentTime });
   }
 
   function handlePauseEmit(currentTime) {
     if (!roomId) return;
+    setPlayback((prev) => ({
+      ...prev,
+      isPlaying: false,
+      currentTime,
+      serverTime: Date.now() + clockOffset,
+    }));
     socketRef.current?.emit('player:pause', { roomId, currentTime });
   }
 
@@ -347,6 +378,7 @@ export default function App() {
           playback={playback}
           playbackVersion={playbackVersion}
           clockOffset={clockOffset}
+          selfId={self.id}
           participants={participants}
           queueCount={queue.length}
           radioMode={radioMode}

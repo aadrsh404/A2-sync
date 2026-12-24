@@ -278,7 +278,7 @@ export default function Navbar({
               </button>
             )}
             <button type="submit" className="search-submit-btn">
-              Play Search
+              Search
             </button>
           </form>
 
@@ -399,6 +399,16 @@ export default function Navbar({
             </div>
           )}
         </div>
+      </div>
+
+      {/* Mobile-only compact live partner sync bar */}
+      <div
+        className={`mobile-partner-strip ${isSyncedWithPartner ? 'mobile-partner-strip--synced' : ''}`}
+        role="status"
+        aria-live="polite"
+      >
+        <span className={`status-dot ${isSyncedWithPartner ? 'status-dot--live' : ''}`} />
+        <span>{partnerLabel}</span>
       </div>
     </header>
   );

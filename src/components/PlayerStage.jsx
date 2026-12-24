@@ -62,6 +62,7 @@ export default function PlayerStage({
   playback,
   playbackVersion,
   clockOffset,
+  selfId,
   participants,
   queueCount,
   radioMode,
@@ -150,11 +151,20 @@ export default function PlayerStage({
 
     const targetTime = computeTargetTime(pb);
     const sameVideo = currentVideoIdRef.current === pb.videoId;
+    const isSelfEcho =
+      Boolean(selfId) &&
+      pb._actorId === selfId &&
+      sameVideo &&
+      pb._reason !== 'resync' &&
+      pb._reason !== 'load';
+
+    // Never jump-back seek the sender's own player when their own play/pause/seek echoes back
+    if (isSelfEcho) return;
 
     suppressEmitRef.current = true;
     setTimeout(() => {
       suppressEmitRef.current = false;
-    }, 850);
+    }, 380);
 
     if (!sameVideo) {
       currentVideoIdRef.current = pb.videoId;
@@ -180,7 +190,7 @@ export default function PlayerStage({
     } else {
       try {
         const current = Number(player.getCurrentTime?.() || 0);
-        if (Math.abs(current - targetTime) > 1.8) {
+        if (Math.abs(current - targetTime) > 0.9) {
           player.seekTo(targetTime, true);
         }
       } catch {
