@@ -13,7 +13,7 @@ const SHOOTING_STARS = [
  * Lightweight, romantic snowfall + occasional shooting stars overlay.
  * GPU-accelerated CSS animations with pointer-events: none for smooth iPhone performance.
  */
-export default function Snowfall() {
+export default function Snowfall({ className = '' }) {
   const flakes = useMemo(
     () =>
       Array.from({ length: FLAKE_COUNT }).map((_, i) => {
@@ -43,7 +43,7 @@ export default function Snowfall() {
   );
 
   return (
-    <div className="snowfall-layer" aria-hidden="true">
+    <div className={`snowfall-layer ${className}`.trim()} aria-hidden="true">
       {SHOOTING_STARS.map((star) => (
         <span
           key={`star-${star.id}`}

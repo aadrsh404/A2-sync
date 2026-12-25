@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Heart, Sparkles, Copy, Check, MessageCircle, LogIn, PlusCircle, X } from 'lucide-react';
+import Snowfall from './Snowfall.jsx';
 
 export default function LobbyModal({
   isOpen,
@@ -68,6 +69,7 @@ export default function LobbyModal({
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="lobby-title">
       <div className="lobby-bg-image" aria-hidden="true" />
       <div className="lobby-bg-vignette" aria-hidden="true" />
+      <Snowfall className="snowfall-layer--lobby" />
       <div className="lobby-modal">
         {roomId && (
           <button

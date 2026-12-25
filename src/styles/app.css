@@ -2718,6 +2718,10 @@ button {
   overflow: hidden;
 }
 
+.snowfall-layer--lobby {
+  z-index: 1;
+}
+
 .snowflake {
   position: absolute;
   top: -12px;
