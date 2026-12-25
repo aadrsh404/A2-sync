@@ -132,6 +132,20 @@ export default function App() {
     }
   }
 
+  async function handleFetchAdminStats() {
+    try {
+      const token = localStorage.getItem('a2sync_admin_token') || '';
+      if (!token) return null;
+      const res = await fetch('/api/admin/stats', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  }
+
   function handleAdminLock() {
     setAdminState({ unlocked: false, brandCredit: '', profiles: [] });
     try {
@@ -523,6 +537,7 @@ export default function App() {
         adminState={adminState}
         onAdminUnlock={handleAdminUnlock}
         onAdminLock={handleAdminLock}
+        onFetchStats={handleFetchAdminStats}
         onClose={() => setLobbyOpen(false)}
         onCreateRoom={handleCreateRoom}
         onJoinRoom={handleJoinRoom}

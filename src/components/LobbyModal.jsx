@@ -9,6 +9,9 @@ import {
   PlusCircle,
   Lock,
   Unlock,
+  Activity,
+  RefreshCw,
+  ArrowLeft,
   X,
 } from 'lucide-react';
 import Snowfall from './Snowfall.jsx';
@@ -21,6 +24,7 @@ export default function LobbyModal({
   adminState,
   onAdminUnlock,
   onAdminLock,
+  onFetchStats,
   onClose,
   onCreateRoom,
   onJoinRoom,
@@ -31,10 +35,25 @@ export default function LobbyModal({
   const [copied, setCopied] = useState(false);
 
   const [pinMode, setPinMode] = useState(false);
+  const [statsMode, setStatsMode] = useState(false);
+  const [stats, setStats] = useState(null);
+  const [statsLoading, setStatsLoading] = useState(false);
   const [pin, setPin] = useState('');
   const [pinError, setPinError] = useState('');
   const [pinBusy, setPinBusy] = useState(false);
   const pinInputRef = useRef(null);
+
+  async function loadStats() {
+    if (!onFetchStats) return;
+    setStatsLoading(true);
+    const data = await onFetchStats();
+    setStats(data);
+    setStatsLoading(false);
+  }
+
+  useEffect(() => {
+    if (statsMode) loadStats();
+  }, [statsMode]);
 
   useEffect(() => {
     if (selfName) setName(selfName);
@@ -99,6 +118,8 @@ export default function LobbyModal({
     if (isUnlocked) {
       onAdminLock?.();
       setPinMode(false);
+      setStatsMode(false);
+      setStats(null);
       setPin('');
       setPinError('');
       return;
@@ -140,16 +161,30 @@ export default function LobbyModal({
       <Snowfall className="snowfall-layer--lobby" />
 
       <div className="lobby-modal">
-        {/* Discreet corner lock/unlock button */}
-        <button
-          type="button"
-          className={`lobby-lock-btn ${isUnlocked ? 'lobby-lock-btn--unlocked' : ''}`}
-          onClick={handleLockClick}
-          title={isUnlocked ? 'Lock mode' : 'Admin'}
-          aria-label={isUnlocked ? 'Lock admin mode' : 'Admin access'}
-        >
-          {isUnlocked ? <Unlock size={14} /> : <Lock size={14} />}
-        </button>
+        {/* Discreet corner lock/unlock button + Activity toggle when unlocked */}
+        <div className="lobby-top-left-actions">
+          <button
+            type="button"
+            className={`lobby-lock-btn ${isUnlocked ? 'lobby-lock-btn--unlocked' : ''}`}
+            onClick={handleLockClick}
+            title={isUnlocked ? 'Lock mode' : 'Admin'}
+            aria-label={isUnlocked ? 'Lock admin mode' : 'Admin access'}
+          >
+            {isUnlocked ? <Unlock size={14} /> : <Lock size={14} />}
+          </button>
+
+          {isUnlocked && (
+            <button
+              type="button"
+              className={`lobby-lock-btn ${statsMode ? 'lobby-lock-btn--active' : ''}`}
+              onClick={() => setStatsMode((v) => !v)}
+              title="Usage activity"
+              aria-label="Usage activity"
+            >
+              <Activity size={14} />
+            </button>
+          )}
+        </div>
 
         {roomId && (
           <button
@@ -181,7 +216,88 @@ export default function LobbyModal({
           Watch videos and listen to music together in real time.
         </p>
 
-        {pinMode ? (
+        {statsMode && isUnlocked ? (
+          <div className="admin-stats-panel">
+            <div className="admin-stats-head">
+              <button
+                type="button"
+                className="admin-mini-btn"
+                onClick={() => setStatsMode(false)}
+              >
+                <ArrowLeft size={13} /> Back
+              </button>
+              <span className="admin-stats-title">Live Activity</span>
+              <button
+                type="button"
+                className="admin-mini-btn"
+                onClick={loadStats}
+                title="Refresh"
+              >
+                <RefreshCw size={12} className={statsLoading ? 'spin' : ''} />
+              </button>
+            </div>
+
+            <div className="admin-kpi-grid">
+              <div className="admin-kpi">
+                <strong>{stats?.onlineNow ?? 0}</strong>
+                <span>Online</span>
+              </div>
+              <div className="admin-kpi">
+                <strong>{stats?.activeRoomsCount ?? 0}</strong>
+                <span>Rooms</span>
+              </div>
+              <div className="admin-kpi">
+                <strong>{stats?.totalJoins ?? 0}</strong>
+                <span>Joins</span>
+              </div>
+            </div>
+
+            {stats?.activeRooms?.length > 0 && (
+              <div className="admin-section">
+                <div className="admin-section-label">Active Rooms</div>
+                {stats.activeRooms.map((r) => (
+                  <div className="admin-room-row" key={r.id}>
+                    <div>
+                      <span className="admin-room-code">{r.id}</span>
+                      <span className="admin-room-users"> • {r.users.join(', ')}</span>
+                    </div>
+                    {r.currentTrack && (
+                      <div className="admin-room-track">♪ {r.currentTrack}</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="admin-section">
+              <div className="admin-section-label">Recent Log (Since Restart)</div>
+              <div className="admin-log-list">
+                {!stats?.recentActivity?.length ? (
+                  <div className="admin-empty">No activity yet.</div>
+                ) : (
+                  stats.recentActivity.map((act) => (
+                    <div className="admin-log-row" key={act.id}>
+                      <div className="admin-log-main">
+                        <strong>{act.name}</strong>
+                        <span className="admin-log-device">{act.device}</span>
+                        <span className="admin-log-room">{act.roomId}</span>
+                      </div>
+                      <div className="admin-log-sub">
+                        <span>{act.detail || act.type}</span>
+                        <span>
+                          {new Date(act.timestamp).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        ) : pinMode ? (
           <form className="lobby-pin-sheet" onSubmit={handlePinSubmit}>
             <span className="lobby-label" style={{ textAlign: 'center' }}>
               Enter Access PIN

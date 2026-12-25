@@ -64,6 +64,40 @@ function setCached(map, key, value, maxEntries = 150) {
 // Room Store & Helpers
 // ---------------------------------------------------------------------------
 const rooms = new Map();
+const MAX_ACTIVITY = 150;
+const adminStats = {
+  startedAt: Date.now(),
+  totalRoomsCreated: 0,
+  totalJoins: 0,
+  totalSongsPlayed: 0,
+  recentActivity: [],
+};
+
+function detectDevice(userAgent = '') {
+  const ua = String(userAgent || '');
+  if (/iPhone/i.test(ua)) return 'iPhone';
+  if (/iPad/i.test(ua)) return 'iPad';
+  if (/Android/i.test(ua)) return 'Android';
+  if (/Macintosh|Mac OS/i.test(ua)) return 'Mac';
+  if (/Windows/i.test(ua)) return 'Windows';
+  if (/Linux/i.test(ua)) return 'Linux';
+  return 'Web';
+}
+
+function logActivity({ type, roomId, name, detail = '', device = 'Web' }) {
+  adminStats.recentActivity.unshift({
+    id: makeId('act'),
+    type,
+    roomId,
+    name: sanitizeName(name),
+    detail: String(detail || '').slice(0, 120),
+    device,
+    timestamp: Date.now(),
+  });
+  if (adminStats.recentActivity.length > MAX_ACTIVITY) {
+    adminStats.recentActivity.length = MAX_ACTIVITY;
+  }
+}
 
 const CURATED_FALLBACK_TRACKS = [
   {
@@ -874,6 +908,41 @@ app.get('/api/admin/verify', (req, res) => {
   res.json(getAdminPayload());
 });
 
+app.get('/api/admin/stats', (req, res) => {
+  const authHeader = String(req.headers.authorization || '');
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const token = bearer || String(req.query.token || '').trim();
+  if (!token || !ADMIN_TOKENS.has(token)) {
+    return res.status(401).json({ ok: false, error: 'Unauthorized' });
+  }
+
+  const activeRooms = Array.from(rooms.values())
+    .filter((r) => r.participants.size > 0)
+    .map((r) => ({
+      id: r.id,
+      count: r.participants.size,
+      users: Array.from(r.participants.values()).map((p) => p.name),
+      currentTrack: r.playback?.videoId ? r.playback.title : '',
+      isPlaying: Boolean(r.playback?.isPlaying),
+      messageCount: r.messages.filter((m) => m.type === 'chat').length,
+      createdAt: r.createdAt,
+    }));
+
+  const onlineNow = activeRooms.reduce((sum, r) => sum + r.count, 0);
+
+  res.json({
+    ok: true,
+    startedAt: adminStats.startedAt,
+    totalRoomsCreated: adminStats.totalRoomsCreated,
+    totalJoins: adminStats.totalJoins,
+    totalSongsPlayed: adminStats.totalSongsPlayed,
+    activeRoomsCount: activeRooms.length,
+    onlineNow,
+    activeRooms,
+    recentActivity: adminStats.recentActivity.slice(0, 60),
+  });
+});
+
 // ---------------------------------------------------------------------------
 // REST API
 // ---------------------------------------------------------------------------
@@ -992,13 +1061,16 @@ io.on('connection', (socket) => {
     activeRoomId = null;
   }
 
-  function joinRoomInternal(roomId, name) {
+  function joinRoomInternal(roomId, name, isCreate = false) {
     leaveCurrentRoom();
+    const existed = rooms.has(normalizeRoomCode(roomId));
     const room = getOrCreateRoom(roomId);
     const cleanName = sanitizeName(name);
+    const device = detectDevice(socket.handshake.headers?.['user-agent'] || '');
     const participant = {
       id: socket.id,
       name: cleanName,
+      device,
       joinedAt: Date.now(),
       isTyping: false,
     };
@@ -1006,6 +1078,18 @@ io.on('connection', (socket) => {
     room.participants.set(socket.id, participant);
     activeRoomId = room.id;
     socket.join(room.id);
+
+    if (isCreate || !existed) {
+      adminStats.totalRoomsCreated += 1;
+    }
+    adminStats.totalJoins += 1;
+    logActivity({
+      type: isCreate ? 'create' : 'join',
+      roomId: room.id,
+      name: cleanName,
+      detail: isCreate ? 'Created room' : 'Joined room',
+      device,
+    });
 
     socket.emit('room:joined', {
       room: serializeRoom(room),
@@ -1029,7 +1113,7 @@ io.on('connection', (socket) => {
 
   socket.on('room:create', (payload = {}) => {
     const code = generateRoomCode();
-    joinRoomInternal(code, payload.name || 'Host');
+    joinRoomInternal(code, payload.name || 'Host', true);
   });
 
   socket.on('room:join', (payload = {}) => {
@@ -1038,7 +1122,7 @@ io.on('connection', (socket) => {
       socket.emit('room:error', { message: 'Please enter a valid room code.' });
       return;
     }
-    joinRoomInternal(code, payload.name || 'Guest');
+    joinRoomInternal(code, payload.name || 'Guest', false);
   });
 
   socket.on('room:leave', () => {
@@ -1063,6 +1147,14 @@ io.on('connection', (socket) => {
       updatedBy: sender,
     };
     room.lastActiveAt = Date.now();
+    adminStats.totalSongsPlayed += 1;
+    logActivity({
+      type: 'play',
+      roomId: room.id,
+      name: sender,
+      detail: track.title,
+      device: participant?.device || detectDevice(socket.handshake.headers?.['user-agent'] || ''),
+    });
 
     io.to(room.id).emit('player:state', {
       playback: getEffectivePlayback(room.playback),
