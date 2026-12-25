@@ -373,18 +373,16 @@ export default function ChatAndQueue({
             <div ref={endRef} />
           </div>
 
-          <div className="typing-indicator" aria-live="polite">
-            {typingText && (
-              <>
-                <span className="typing-dots">
-                  <span />
-                  <span />
-                  <span />
-                </span>
-                <span>{typingText}</span>
-              </>
-            )}
-          </div>
+          {typingText && (
+            <div className="typing-indicator" aria-live="polite">
+              <span className="typing-dots">
+                <span />
+                <span />
+                <span />
+              </span>
+              <span>{typingText}</span>
+            </div>
+          )}
 
           {replyTo && (
             <div className="reply-preview-bar">
