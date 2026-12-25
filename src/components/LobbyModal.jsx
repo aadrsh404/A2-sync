@@ -256,6 +256,51 @@ export default function LobbyModal({
               </div>
             </div>
 
+            {stats && stats.envPasscodeConfigured === false && (
+              <div
+                style={{
+                  fontSize: 10.5,
+                  color: '#fde68a',
+                  background: 'rgba(251,191,36,0.1)',
+                  border: '1px solid rgba(251,191,36,0.28)',
+                  borderRadius: 10,
+                  padding: '6px 9px',
+                }}
+              >
+                Tip: Set <code>ADMIN_PASSCODE</code> on Render for stronger protection.
+              </div>
+            )}
+
+            {stats?.securityEventsCount > 0 && (
+              <div className="admin-section">
+                <div className="admin-section-label">
+                  Security Alerts ({stats.securityEventsCount})
+                </div>
+                <div className="admin-log-list" style={{ maxHeight: 90 }}>
+                  {(stats.securityLogs || [])
+                    .filter((l) => l.severity !== 'info')
+                    .slice(0, 6)
+                    .map((l) => (
+                      <div className="admin-log-row" key={l.id}>
+                        <div className="admin-log-main">
+                          <strong style={{ color: '#fda4af' }}>{l.event}</strong>
+                          <span className="admin-log-room">{l.ip}</span>
+                        </div>
+                        <div className="admin-log-sub">
+                          <span>{l.detail}</span>
+                          <span>
+                            {new Date(l.timestamp).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
             {stats?.activeRooms?.length > 0 && (
               <div className="admin-section">
                 <div className="admin-section-label">Active Rooms</div>

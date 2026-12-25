@@ -80,12 +80,14 @@ export default function App() {
     return () => registerHapticLabel(null);
   }, []);
 
-  // Silently restore unlocked private mode if token is still valid on server
+  // Silently restore unlocked private mode via Authorization Bearer header (never query string)
   useEffect(() => {
     try {
       const savedToken = localStorage.getItem('a2sync_admin_token');
       if (!savedToken) return;
-      fetch(`/api/admin/verify?token=${encodeURIComponent(savedToken)}`)
+      fetch('/api/admin/verify', {
+        headers: { Authorization: `Bearer ${savedToken}` },
+      })
         .then((r) => r.json())
         .then((data) => {
           if (data?.ok) {
@@ -147,12 +149,19 @@ export default function App() {
   }
 
   function handleAdminLock() {
-    setAdminState({ unlocked: false, brandCredit: '', profiles: [] });
     try {
+      const token = localStorage.getItem('a2sync_admin_token') || '';
+      if (token) {
+        fetch('/api/admin/logout', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => {});
+      }
       localStorage.removeItem('a2sync_admin_token');
     } catch {
       // Ignore
     }
+    setAdminState({ unlocked: false, brandCredit: '', profiles: [] });
     showToast('Locked');
   }
 

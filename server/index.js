@@ -16,10 +16,189 @@ const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const PORT = Number(process.env.PORT) || 3001;
 const ROOM_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours after last empty activity
 const MAX_MESSAGES = 200;
+const MAX_ROOMS = 200;
+const MAX_PARTICIPANTS_PER_ROOM = 12;
+const MAX_QUEUE_SIZE = 50;
+const MAX_QUERY_LEN = 160;
+const ADMIN_SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const MAX_SECURITY_LOGS = 100;
+
+// ---------------------------------------------------------------------------
+// Security Helpers: Logging (Zero PII/Secrets), Origin Allowlist, Rate Limits
+// ---------------------------------------------------------------------------
+const securityLogs = [];
+
+function getClientIp(reqOrSocket) {
+  const headers = reqOrSocket?.headers || reqOrSocket?.handshake?.headers || {};
+  const forwarded = String(headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return forwarded || reqOrSocket?.socket?.remoteAddress || reqOrSocket?.handshake?.address || 'unknown';
+}
+
+function maskIp(ip) {
+  const s = String(ip || 'unknown');
+  if (s.includes('.')) {
+    const parts = s.split('.');
+    return parts.length === 4 ? `${parts[0]}.${parts[1]}.x.x` : 'ipv4';
+  }
+  if (s.includes(':')) {
+    return `${s.split(':').slice(0, 3).join(':')}:*`;
+  }
+  return 'unknown';
+}
+
+function logSecurityEvent(event, { ip = 'unknown', detail = '', severity = 'warn' } = {}) {
+  const entry = {
+    id: makeId('sec'),
+    event: String(event).slice(0, 60),
+    severity,
+    ip: maskIp(ip),
+    detail: String(detail || '').slice(0, 120),
+    timestamp: Date.now(),
+  };
+  securityLogs.unshift(entry);
+  if (securityLogs.length > MAX_SECURITY_LOGS) securityLogs.length = MAX_SECURITY_LOGS;
+  if (severity === 'warn' || severity === 'high') {
+    console.warn(`[SECURITY] ${entry.event} | ip=${entry.ip} | ${entry.detail}`);
+  }
+}
+
+const ALLOWED_ORIGINS = new Set(
+  [
+    'https://a2sync.onrender.com',
+    'http://localhost:3001',
+    'http://localhost:5173',
+    'http://127.0.0.1:3001',
+    'http://127.0.0.1:5173',
+    ...String(process.env.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  ]
+);
+
+function isOriginAllowed(origin) {
+  if (!origin) return true; // Same-origin navigations, curl, server-to-server health checks
+  try {
+    const u = new URL(origin);
+    if (ALLOWED_ORIGINS.has(u.origin)) return true;
+    // Allow Render preview domains if needed
+    if (process.env.RENDER_EXTERNAL_URL && u.origin === new URL(process.env.RENDER_EXTERNAL_URL).origin) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function createRateLimiter({ windowMs, max, keyFn, onLimit }) {
+  const hits = new Map();
+  // Periodic pruning so memory stays bounded
+  setInterval(() => {
+    const now = Date.now();
+    for (const [k, rec] of hits.entries()) {
+      if (now > rec.resetAt) hits.delete(k);
+    }
+  }, Math.max(30000, windowMs)).unref();
+
+  return (req, res, next) => {
+    const key = keyFn ? keyFn(req) : getClientIp(req);
+    const now = Date.now();
+    let rec = hits.get(key);
+    if (!rec || now > rec.resetAt) {
+      rec = { count: 0, resetAt: now + windowMs };
+      hits.set(key, rec);
+    }
+    rec.count += 1;
+    if (rec.count > max) {
+      const retryAfterSec = Math.max(1, Math.ceil((rec.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      onLimit?.(req, key);
+      return res.status(429).json({ ok: false, error: 'Too many requests. Please slow down.' });
+    }
+    next();
+  };
+}
+
+function checkSocketRate(bucketMap, key, windowMs, max) {
+  const now = Date.now();
+  let rec = bucketMap.get(key);
+  if (!rec || now > rec.resetAt) {
+    rec = { count: 0, resetAt: now + windowMs };
+    bucketMap.set(key, rec);
+  }
+  rec.count += 1;
+  return rec.count <= max;
+}
 
 const app = express();
-app.use(cors({ origin: '*' }));
-app.use(express.json());
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
+// Comprehensive Security HTTP Headers & Content Security Policy
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  // Tailored CSP allowing YouTube nocookie player, LRCLIB/backend APIs, Google Fonts, HLS.js CDN & HTTPS movie streams
+  res.setHeader(
+    'Content-Security-Policy',
+    [
+      "default-src 'self'",
+      "script-src 'self' https://www.youtube.com https://s.ytimg.com https://cdn.jsdelivr.net",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com data:",
+      "img-src 'self' data: blob: https:",
+      "media-src 'self' blob: https: http:",
+      "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://drive.google.com https://player.vimeo.com https:",
+      "connect-src 'self' ws: wss: https:",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "frame-ancestors 'none'",
+      "form-action 'self'",
+    ].join('; ')
+  );
+  next();
+});
+
+app.use(
+  cors({
+    origin(origin, cb) {
+      if (isOriginAllowed(origin)) return cb(null, true);
+      return cb(null, false);
+    },
+    methods: ['GET', 'POST', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  })
+);
+
+app.use(express.json({ limit: '16kb' }));
+app.use((err, _req, res, next) => {
+  if (err && err.type === 'entity.parse.failed') {
+    return res.status(400).json({ ok: false, error: 'Invalid JSON payload' });
+  }
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({ ok: false, error: 'Payload too large' });
+  }
+  next(err);
+});
+
+const apiLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 120,
+  onLimit: (req) => logSecurityEvent('api_rate_limit', { ip: getClientIp(req), detail: req.path }),
+});
+const searchLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 45,
+  onLimit: (req) => logSecurityEvent('search_rate_limit', { ip: getClientIp(req), detail: req.path }),
+});
+app.use('/api/', apiLimiter);
 
 // Always serve public assets like logo.png and manifest.json even before build
 if (fs.existsSync(PUBLIC_DIR)) {
@@ -29,9 +208,13 @@ if (fs.existsSync(PUBLIC_DIR)) {
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: '*',
+    origin(origin, cb) {
+      if (isOriginAllowed(origin)) return cb(null, true);
+      return cb(new Error('Origin not allowed'), false);
+    },
     methods: ['GET', 'POST'],
   },
+  maxHttpBufferSize: 32 * 1024, // 32KB max Socket.io payload
   pingInterval: 10000,
   pingTimeout: 15000,
   perMessageDeflate: false, // Lower CPU & latency for tiny sync packets
@@ -862,84 +1045,158 @@ setInterval(() => {
 }, 2000).unref();
 
 // ---------------------------------------------------------------------------
-// Discreet Admin / Private Mode Unlock (Server-Side Hash Verification)
+// Discreet Admin / Private Mode Unlock (Server-Side Hash Verification + Sessions)
 // ---------------------------------------------------------------------------
 const ADMIN_SALT = 'a2sync_v1_salt';
 const DEFAULT_ADMIN_HASH = '62f76d2b2c73e0f8ef1dc93c88f66caf458fb03d6f8d2fff3026369ef509027a';
-const ADMIN_TOKENS = new Set();
+// Store ONLY SHA-256 hashes of active session tokens with 24h expiry
+const ADMIN_SESSIONS = new Map();
 const PIN_ATTEMPTS = new Map();
+let globalFailedPinWindow = { count: 0, resetAt: Date.now() + 15 * 60 * 1000 };
 
-function hashAdminPin(pin) {
+function hashToken(rawToken) {
+  return crypto.createHash('sha256').update(String(rawToken || '')).digest('hex');
+}
+
+function hashAdminPinLegacy(pin) {
   return crypto.createHash('sha256').update(`${ADMIN_SALT}:${String(pin || '').trim()}`).digest('hex');
 }
 
+// Pre-compute scrypt digest when ADMIN_PASSCODE env var is configured on host
+const ENV_PASSCODE_SCRYPT = process.env.ADMIN_PASSCODE
+  ? crypto.scryptSync(String(process.env.ADMIN_PASSCODE).trim(), ADMIN_SALT, 32)
+  : null;
+
 function verifyAdminPin(rawPin) {
   const pin = String(rawPin || '').trim();
-  if (!pin) return false;
-  const expectedHex = process.env.ADMIN_PASSCODE
-    ? hashAdminPin(process.env.ADMIN_PASSCODE)
-    : DEFAULT_ADMIN_HASH;
-  const actualBuf = Buffer.from(hashAdminPin(pin), 'hex');
-  const expectedBuf = Buffer.from(expectedHex, 'hex');
+  if (!pin || pin.length > 64) return false;
+  if (ENV_PASSCODE_SCRYPT) {
+    const candidate = crypto.scryptSync(pin, ADMIN_SALT, 32);
+    return crypto.timingSafeEqual(candidate, ENV_PASSCODE_SCRYPT);
+  }
+  const actualBuf = Buffer.from(hashAdminPinLegacy(pin), 'hex');
+  const expectedBuf = Buffer.from(DEFAULT_ADMIN_HASH, 'hex');
   if (actualBuf.length !== expectedBuf.length) return false;
   return crypto.timingSafeEqual(actualBuf, expectedBuf);
 }
 
+function extractAdminToken(req) {
+  const authHeader = String(req.headers.authorization || '');
+  if (authHeader.startsWith('Bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  return '';
+}
+
+function isValidAdminToken(rawToken) {
+  if (!rawToken || rawToken.length < 32 || rawToken.length > 128) return false;
+  const key = hashToken(rawToken);
+  const sess = ADMIN_SESSIONS.get(key);
+  if (!sess) return false;
+  if (Date.now() > sess.expiresAt) {
+    ADMIN_SESSIONS.delete(key);
+    return false;
+  }
+  return true;
+}
+
+function requireAdmin(req, res, next) {
+  const token = extractAdminToken(req);
+  if (!isValidAdminToken(token)) {
+    logSecurityEvent('admin_unauthorized_access', {
+      ip: getClientIp(req),
+      detail: `${req.method} ${req.path}`,
+    });
+    return res.status(401).json({ ok: false, error: 'Unauthorized' });
+  }
+  next();
+}
+
+// Periodically expire stale admin sessions & PIN lockout entries
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, s] of ADMIN_SESSIONS.entries()) {
+    if (now > s.expiresAt) ADMIN_SESSIONS.delete(k);
+  }
+  for (const [ip, rec] of PIN_ATTEMPTS.entries()) {
+    if (now > rec.resetAt) PIN_ATTEMPTS.delete(ip);
+  }
+}, 5 * 60 * 1000).unref();
+
 function getAdminPayload() {
   return {
     ok: true,
+    role: 'admin',
     brandCredit: 'Built by Aadu & Anshi',
     profiles: ['Aadu', 'Anshi'],
   };
 }
 
 app.post('/api/admin/unlock', (req, res) => {
-  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown')
-    .split(',')[0]
-    .trim();
+  const ip = getClientIp(req);
   const now = Date.now();
-  const rec = PIN_ATTEMPTS.get(ip) || { count: 0, resetAt: now + 60000 };
+
+  // Global distributed brute-force guard (protects short PIN across rotating IPs)
+  if (now > globalFailedPinWindow.resetAt) {
+    globalFailedPinWindow = { count: 0, resetAt: now + 15 * 60 * 1000 };
+  }
+  if (globalFailedPinWindow.count >= 25) {
+    logSecurityEvent('admin_global_lockout', { ip, detail: 'Global PIN attempts exceeded', severity: 'high' });
+    return res.status(429).json({ ok: false, error: 'Admin unlock temporarily locked. Try later.' });
+  }
+
+  // Strict per-IP lockout (5 failed tries per 15 min)
+  const rec = PIN_ATTEMPTS.get(ip) || { count: 0, resetAt: now + 15 * 60 * 1000 };
   if (now > rec.resetAt) {
     rec.count = 0;
-    rec.resetAt = now + 60000;
+    rec.resetAt = now + 15 * 60 * 1000;
   }
-  if (rec.count >= 12) {
-    return res.status(429).json({ ok: false, error: 'Too many attempts. Wait a minute.' });
+  if (rec.count >= 5) {
+    logSecurityEvent('admin_ip_lockout', { ip, detail: 'Per-IP PIN lockout triggered', severity: 'high' });
+    return res.status(429).json({ ok: false, error: 'Too many failed attempts. Try again in 15 min.' });
   }
 
   const pin = String(req.body?.pin || '').trim();
   if (!verifyAdminPin(pin)) {
     rec.count += 1;
+    globalFailedPinWindow.count += 1;
     PIN_ATTEMPTS.set(ip, rec);
+    logSecurityEvent('admin_failed_login', { ip, detail: `Failed attempt #${rec.count}` });
     return res.status(401).json({ ok: false, error: 'Incorrect PIN' });
   }
 
   PIN_ATTEMPTS.delete(ip);
-  const token = crypto.randomBytes(24).toString('hex');
-  ADMIN_TOKENS.add(token);
-  if (ADMIN_TOKENS.size > 500) {
-    const oldest = ADMIN_TOKENS.values().next().value;
-    ADMIN_TOKENS.delete(oldest);
+  const token = crypto.randomBytes(32).toString('hex');
+  ADMIN_SESSIONS.set(hashToken(token), {
+    role: 'admin',
+    createdAt: now,
+    expiresAt: now + ADMIN_SESSION_TTL_MS,
+  });
+  if (ADMIN_SESSIONS.size > 100) {
+    const oldest = ADMIN_SESSIONS.keys().next().value;
+    ADMIN_SESSIONS.delete(oldest);
   }
-  res.json({ ...getAdminPayload(), token });
+  logSecurityEvent('admin_login_success', { ip, detail: 'Admin session issued', severity: 'info' });
+  res.json({ ...getAdminPayload(), token, expiresInMs: ADMIN_SESSION_TTL_MS });
+});
+
+app.post('/api/admin/logout', (req, res) => {
+  const token = extractAdminToken(req);
+  if (token) {
+    ADMIN_SESSIONS.delete(hashToken(token));
+  }
+  res.json({ ok: true });
 });
 
 app.get('/api/admin/verify', (req, res) => {
-  const token = String(req.query.token || '').trim();
-  if (!token || !ADMIN_TOKENS.has(token)) {
+  const token = extractAdminToken(req);
+  if (!isValidAdminToken(token)) {
     return res.json({ ok: false });
   }
   res.json(getAdminPayload());
 });
 
-app.get('/api/admin/stats', (req, res) => {
-  const authHeader = String(req.headers.authorization || '');
-  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  const token = bearer || String(req.query.token || '').trim();
-  if (!token || !ADMIN_TOKENS.has(token)) {
-    return res.status(401).json({ ok: false, error: 'Unauthorized' });
-  }
-
+app.get('/api/admin/stats', requireAdmin, (_req, res) => {
   const activeRooms = Array.from(rooms.values())
     .filter((r) => r.participants.size > 0)
     .map((r) => ({
@@ -964,6 +1221,9 @@ app.get('/api/admin/stats', (req, res) => {
     onlineNow,
     activeRooms,
     recentActivity: adminStats.recentActivity.slice(0, 60),
+    securityEventsCount: securityLogs.filter((l) => l.severity !== 'info').length,
+    securityLogs: securityLogs.slice(0, 20),
+    envPasscodeConfigured: Boolean(ENV_PASSCODE_SCRYPT),
   });
 });
 
@@ -980,10 +1240,10 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-app.get('/api/lyrics', async (req, res) => {
+app.get('/api/lyrics', searchLimiter, async (req, res) => {
   try {
-    const title = String(req.query.title || '').trim();
-    const artist = String(req.query.artist || '').trim();
+    const title = String(req.query.title || '').trim().slice(0, MAX_QUERY_LEN);
+    const artist = String(req.query.artist || '').trim().slice(0, 100);
     const duration = Number(req.query.duration || 0);
     if (!title) return res.json({ found: false, lines: [], plainLyrics: '', synced: false });
     const data = await fetchLyricsFromLrclib(title, artist, duration);
@@ -993,9 +1253,9 @@ app.get('/api/lyrics', async (req, res) => {
   }
 });
 
-app.get('/api/suggest', async (req, res) => {
+app.get('/api/suggest', searchLimiter, async (req, res) => {
   try {
-    const q = String(req.query.q || '').trim();
+    const q = String(req.query.q || '').trim().slice(0, MAX_QUERY_LEN);
     if (!q) return res.json({ suggestions: [] });
     const cacheKey = q.toLowerCase();
     const cached = getCached(suggestCache, cacheKey);
@@ -1008,9 +1268,9 @@ app.get('/api/suggest', async (req, res) => {
   }
 });
 
-app.get('/api/search', async (req, res) => {
+app.get('/api/search', searchLimiter, async (req, res) => {
   try {
-    const q = String(req.query.q || '').trim();
+    const q = String(req.query.q || '').trim().slice(0, MAX_QUERY_LEN);
     const cacheKey = q.toLowerCase();
     if (q) {
       const cached = getCached(searchCache, cacheKey);
@@ -1021,13 +1281,13 @@ app.get('/api/search', async (req, res) => {
       setCached(searchCache, cacheKey, result);
     }
     res.json(result);
-  } catch (err) {
-    res.status(500).json({ error: 'Search failed', details: err.message, items: [] });
+  } catch {
+    res.status(500).json({ error: 'Search failed', items: [] });
   }
 });
 
-app.get('/api/oembed', async (req, res) => {
-  const raw = String(req.query.url || req.query.id || '').trim();
+app.get('/api/oembed', searchLimiter, async (req, res) => {
+  const raw = String(req.query.url || req.query.id || '').trim().slice(0, 300);
   const id = extractYouTubeId(raw);
   if (!id) {
     return res.status(400).json({ error: 'Invalid YouTube URL or video ID' });
@@ -1052,12 +1312,11 @@ app.get('/api/rooms/:roomId', (req, res) => {
   if (!room) {
     return res.json({ exists: false, id: code, participantCount: 0 });
   }
+  // Do not leak participant names or track metadata to unauthenticated room code probes
   res.json({
     exists: true,
     id: room.id,
     participantCount: room.participants.size,
-    participants: serializeParticipants(room).map((p) => p.name),
-    hasTrack: Boolean(room.playback.videoId),
   });
 });
 
@@ -1066,6 +1325,36 @@ app.get('/api/rooms/:roomId', (req, res) => {
 // ---------------------------------------------------------------------------
 io.on('connection', (socket) => {
   let activeRoomId = null;
+  const socketRateBuckets = new Map();
+  const socketIp = getClientIp(socket);
+
+  // Strict server-side room membership check (prevents cross-room spoofing/IDOR)
+  function getAuthorizedRoom(payload = {}) {
+    if (!activeRoomId) {
+      if (payload?.roomId) {
+        logSecurityEvent('cross_room_attempt', {
+          ip: socketIp,
+          detail: `Unjoined socket targeted room ${normalizeRoomCode(payload.roomId)}`,
+        });
+      }
+      return null;
+    }
+    const target = normalizeRoomCode(payload?.roomId);
+    if (target && target !== activeRoomId) {
+      logSecurityEvent('cross_room_attempt', {
+        ip: socketIp,
+        detail: `Socket in ${activeRoomId} targeted ${target}`,
+      });
+      return null;
+    }
+    const room = rooms.get(activeRoomId);
+    if (!room || !room.participants.has(socket.id)) return null;
+    return room;
+  }
+
+  function allowEvent(bucket, windowMs, max) {
+    return checkSocketRate(socketRateBuckets, bucket, windowMs, max);
+  }
 
   function leaveCurrentRoom() {
     if (!activeRoomId) return;
@@ -1086,9 +1375,26 @@ io.on('connection', (socket) => {
   }
 
   function joinRoomInternal(roomId, name, isCreate = false) {
+    const targetCode = normalizeRoomCode(roomId);
+    const existed = rooms.has(targetCode);
+    if (!existed && rooms.size >= MAX_ROOMS) {
+      logSecurityEvent('max_rooms_reached', { ip: socketIp, detail: `Limit ${MAX_ROOMS}` });
+      socket.emit('room:error', { message: 'Server room limit reached. Try again later.' });
+      return;
+    }
+    if (existed) {
+      const existingRoom = rooms.get(targetCode);
+      if (
+        existingRoom &&
+        !existingRoom.participants.has(socket.id) &&
+        existingRoom.participants.size >= MAX_PARTICIPANTS_PER_ROOM
+      ) {
+        socket.emit('room:error', { message: 'This room is full.' });
+        return;
+      }
+    }
     leaveCurrentRoom();
-    const existed = rooms.has(normalizeRoomCode(roomId));
-    const room = getOrCreateRoom(roomId);
+    const room = getOrCreateRoom(targetCode);
     const cleanName = sanitizeName(name);
     const device = detectDevice(socket.handshake.headers?.['user-agent'] || '');
     const participant = {
@@ -1136,11 +1442,19 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:create', (payload = {}) => {
+    if (!allowEvent('room_create', 60 * 1000, 10)) {
+      socket.emit('room:error', { message: 'Too many rooms created. Please wait a moment.' });
+      return;
+    }
     const code = generateRoomCode();
     joinRoomInternal(code, payload.name || 'Host', true);
   });
 
   socket.on('room:join', (payload = {}) => {
+    if (!allowEvent('room_join', 60 * 1000, 20)) {
+      socket.emit('room:error', { message: 'Too many join attempts. Please wait a moment.' });
+      return;
+    }
     const code = normalizeRoomCode(payload.roomId);
     if (!code) {
       socket.emit('room:error', { message: 'Please enter a valid room code.' });
@@ -1155,7 +1469,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('player:load', (payload = {}) => {
-    const room = rooms.get(activeRoomId || normalizeRoomCode(payload.roomId));
+    const room = getAuthorizedRoom(payload);
     if (!room) return;
     const participant = room.participants.get(socket.id);
     const sender = participant?.name || 'Someone';
@@ -1163,7 +1477,8 @@ io.on('connection', (socket) => {
     if (!track) return;
     if (track.sourceType !== 'youtube') {
       const authToken = String(payload.adminToken || '').trim();
-      if (!authToken || !ADMIN_TOKENS.has(authToken)) {
+      if (!isValidAdminToken(authToken)) {
+        logSecurityEvent('unauthorized_movie_load', { ip: socketIp, detail: `source=${track.sourceType}` });
         socket.emit('room:error', { message: 'Unlock admin mode to load movie links.' });
         return;
       }
@@ -1198,7 +1513,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('player:play', (payload = {}) => {
-    const room = rooms.get(activeRoomId || normalizeRoomCode(payload.roomId));
+    const room = getAuthorizedRoom(payload);
     if (!room || !room.playback.videoId) return;
     const sender = room.participants.get(socket.id)?.name || 'Someone';
     const t = Number.isFinite(Number(payload.currentTime))
@@ -1221,7 +1536,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('player:pause', (payload = {}) => {
-    const room = rooms.get(activeRoomId || normalizeRoomCode(payload.roomId));
+    const room = getAuthorizedRoom(payload);
     if (!room || !room.playback.videoId) return;
     const sender = room.participants.get(socket.id)?.name || 'Someone';
     const t = Number.isFinite(Number(payload.currentTime))
@@ -1243,7 +1558,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('player:seek', (payload = {}) => {
-    const room = rooms.get(activeRoomId || normalizeRoomCode(payload.roomId));
+    const room = getAuthorizedRoom(payload);
     if (!room || !room.playback.videoId) return;
     const sender = room.participants.get(socket.id)?.name || 'Someone';
     const t = Math.max(0, Number(payload.currentTime || 0));
@@ -1266,7 +1581,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('player:ended', async (payload = {}) => {
-    const room = rooms.get(activeRoomId || normalizeRoomCode(payload.roomId));
+    const room = getAuthorizedRoom(payload);
     if (!room) return;
     if (payload.videoId && room.playback.videoId !== payload.videoId) return;
 
@@ -1324,7 +1639,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:radio', (payload = {}) => {
-    const room = rooms.get(activeRoomId || normalizeRoomCode(payload.roomId));
+    const room = getAuthorizedRoom(payload);
     if (!room) return;
     room.radioMode = Boolean(payload.enabled);
     io.to(room.id).emit('room:settings', { radioMode: room.radioMode });
@@ -1338,7 +1653,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('sleep:set', (payload = {}) => {
-    const room = rooms.get(activeRoomId || normalizeRoomCode(payload.roomId));
+    const room = getAuthorizedRoom(payload);
     if (!room) return;
     const mins = Number(payload.minutes || 0);
     const sender = room.participants.get(socket.id)?.name || 'Someone';
@@ -1355,7 +1670,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('moment:send', (payload = {}) => {
-    const room = rooms.get(activeRoomId || normalizeRoomCode(payload.roomId));
+    const room = getAuthorizedRoom(payload);
     if (!room) return;
     const type = payload.type === 'miss' ? 'miss' : 'hug';
     const sender = room.participants.get(socket.id)?.name || 'Someone';
@@ -1385,13 +1700,19 @@ io.on('connection', (socket) => {
   });
 
   socket.on('queue:add', (payload = {}) => {
-    const room = rooms.get(activeRoomId || normalizeRoomCode(payload.roomId));
+    const room = getAuthorizedRoom(payload);
     if (!room) return;
+    if (!allowEvent('queue_add', 10 * 1000, 12)) return;
+    if (room.queue.length >= MAX_QUEUE_SIZE) {
+      socket.emit('room:error', { message: 'Queue is full (max 50 items).' });
+      return;
+    }
     const track = normalizeTrack(payload.track);
     if (!track) return;
     if (track.sourceType !== 'youtube') {
       const authToken = String(payload.adminToken || '').trim();
-      if (!authToken || !ADMIN_TOKENS.has(authToken)) {
+      if (!isValidAdminToken(authToken)) {
+        logSecurityEvent('unauthorized_movie_load', { ip: socketIp, detail: `source=${track.sourceType}` });
         socket.emit('room:error', { message: 'Unlock admin mode to load movie links.' });
         return;
       }
@@ -1435,14 +1756,14 @@ io.on('connection', (socket) => {
   });
 
   socket.on('queue:remove', (payload = {}) => {
-    const room = rooms.get(activeRoomId || normalizeRoomCode(payload.roomId));
+    const room = getAuthorizedRoom(payload);
     if (!room) return;
     room.queue = room.queue.filter((item) => item.queueId !== payload.queueId);
     io.to(room.id).emit('queue:updated', room.queue);
   });
 
   socket.on('queue:playNext', async (payload = {}) => {
-    const room = rooms.get(activeRoomId || normalizeRoomCode(payload.roomId));
+    const room = getAuthorizedRoom(payload);
     if (!room) return;
     const sender = room.participants.get(socket.id)?.name || 'Someone';
 
@@ -1503,8 +1824,9 @@ io.on('connection', (socket) => {
   });
 
   socket.on('chat:send', (payload = {}) => {
-    const room = rooms.get(activeRoomId || normalizeRoomCode(payload.roomId));
+    const room = getAuthorizedRoom(payload);
     if (!room) return;
+    if (!allowEvent('chat_send', 5 * 1000, 15)) return;
     const text = String(payload.text || '').trim().slice(0, 500);
     if (!text) return;
     const participant = room.participants.get(socket.id);
@@ -1549,7 +1871,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('chat:react', (payload = {}) => {
-    const room = rooms.get(activeRoomId || normalizeRoomCode(payload.roomId));
+    const room = getAuthorizedRoom(payload);
     if (!room) return;
     const allowed = ['❤️', '😂', '🥺', '🔥', '✨'];
     const emoji = allowed.includes(payload.emoji) ? payload.emoji : '❤️';
@@ -1578,7 +1900,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('chat:typing', (payload = {}) => {
-    const room = rooms.get(activeRoomId || normalizeRoomCode(payload.roomId));
+    const room = getAuthorizedRoom(payload);
     if (!room) return;
     const participant = room.participants.get(socket.id);
     if (!participant) return;
@@ -1593,8 +1915,10 @@ io.on('connection', (socket) => {
   });
 
   socket.on('reaction:send', (payload = {}) => {
-    const room = rooms.get(activeRoomId || normalizeRoomCode(payload.roomId));
+    const room = getAuthorizedRoom(payload);
     if (!room) return;
+    // Allow generous rate for press-and-hold heart stream while blocking floods
+    if (!allowEvent('reaction', 2 * 1000, 20)) return;
     const allowed = ['❤️', '🔥', '🥹', '🎧', '✨'];
     const emoji = allowed.includes(payload.emoji) ? payload.emoji : '❤️';
     const sender = room.participants.get(socket.id)?.name || 'Someone';
