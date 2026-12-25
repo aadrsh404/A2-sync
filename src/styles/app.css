@@ -3439,6 +3439,208 @@ body,
   }
 }
 
+/* ==========================================================================
+   Mac-Style Soft Snow Caps (Snowy/Festivitas vibe) + Cute JCB Snowplow
+   ========================================================================== */
+
+/* Fluffy white snow drifts gently resting on top edges of cards */
+.player-card::before,
+.side-panel::before,
+.lobby-modal::before {
+  content: '';
+  position: absolute;
+  top: -2px;
+  left: 14px;
+  right: 14px;
+  height: 11px;
+  pointer-events: none;
+  z-index: 30;
+  border-radius: 999px;
+  background:
+    radial-gradient(ellipse 36px 7px at 10% 65%, rgba(255, 255, 255, 0.9), rgba(224, 242, 254, 0.45) 68%, transparent 100%),
+    radial-gradient(ellipse 54px 8px at 28% 58%, rgba(255, 255, 255, 0.85), rgba(224, 242, 254, 0.38) 66%, transparent 100%),
+    radial-gradient(ellipse 46px 7px at 52% 62%, rgba(255, 255, 255, 0.82), rgba(224, 242, 254, 0.35) 68%, transparent 100%),
+    radial-gradient(ellipse 62px 8px at 74% 58%, rgba(255, 255, 255, 0.88), rgba(224, 242, 254, 0.4) 68%, transparent 100%),
+    radial-gradient(ellipse 38px 7px at 91% 66%, rgba(255, 255, 255, 0.9), rgba(224, 242, 254, 0.42) 68%, transparent 100%);
+  filter: drop-shadow(0 2px 5px rgba(255, 255, 255, 0.25));
+  opacity: 0.9;
+}
+
+.lobby-modal::before {
+  top: -3px;
+  left: 26px;
+  right: 26px;
+  height: 13px;
+  opacity: 0.95;
+}
+
+.side-panel::before {
+  height: 10px;
+  opacity: 0.86;
+}
+
+/* Cute JCB Snowplow Track on Top of the YouTube Search Box */
+.navbar-search-row {
+  padding-top: 12px;
+}
+
+.snow-plow-track {
+  position: absolute;
+  top: -13px;
+  left: 16px;
+  right: 16px;
+  height: 18px;
+  pointer-events: none;
+  z-index: 6;
+  overflow: visible;
+}
+
+.search-snow-layer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2px;
+  height: 7px;
+  border-radius: 999px;
+  background:
+    radial-gradient(ellipse 26px 5.5px at 7% 75%, rgba(255, 255, 255, 0.95), rgba(224, 242, 254, 0.5) 70%, transparent 100%),
+    radial-gradient(ellipse 40px 6px at 22% 72%, rgba(255, 255, 255, 0.9), rgba(224, 242, 254, 0.4) 70%, transparent 100%),
+    radial-gradient(ellipse 34px 5.5px at 39% 76%, rgba(255, 255, 255, 0.88), rgba(224, 242, 254, 0.38) 70%, transparent 100%),
+    radial-gradient(ellipse 48px 6px at 58% 72%, rgba(255, 255, 255, 0.92), rgba(224, 242, 254, 0.42) 70%, transparent 100%),
+    radial-gradient(ellipse 36px 5.5px at 77% 76%, rgba(255, 255, 255, 0.9), rgba(224, 242, 254, 0.4) 70%, transparent 100%),
+    radial-gradient(ellipse 28px 5.5px at 93% 74%, rgba(255, 255, 255, 0.94), rgba(224, 242, 254, 0.46) 70%, transparent 100%);
+  filter: drop-shadow(0 1px 4px rgba(255, 255, 255, 0.3));
+}
+
+.jcb-runner {
+  position: absolute;
+  bottom: 1px;
+  left: 0;
+  width: 100%;
+  height: 18px;
+  text-align: left;
+  animation: jcbDrive 16s linear infinite;
+}
+
+.jcb-body {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-end;
+  transform-origin: center center;
+  animation: jcbFlip 16s step-end infinite;
+}
+
+.jcb-svg {
+  display: block;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45));
+  animation: jcbBounce 0.38s ease-in-out infinite alternate;
+}
+
+.jcb-beacon {
+  animation: beaconBlink 1.1s ease-in-out infinite;
+}
+
+.jcb-snow-puff {
+  position: absolute;
+  right: -4px;
+  bottom: 1px;
+  width: 7px;
+  height: 5px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0%, rgba(224, 242, 254, 0.5) 65%, transparent 100%);
+  animation: puffPulse 0.45s ease-in-out infinite alternate;
+}
+
+@keyframes jcbDrive {
+  0% {
+    transform: translateX(0%);
+  }
+  46% {
+    transform: translateX(calc(100% - 30px));
+  }
+  50% {
+    transform: translateX(calc(100% - 30px));
+  }
+  96% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(0%);
+  }
+}
+
+@keyframes jcbFlip {
+  0% {
+    transform: scaleX(1);
+  }
+  48% {
+    transform: scaleX(-1);
+  }
+  98% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes jcbBounce {
+  from {
+    transform: translateY(0px);
+  }
+  to {
+    transform: translateY(-0.8px);
+  }
+}
+
+@keyframes beaconBlink {
+  0%,
+  100% {
+    opacity: 0.45;
+    filter: drop-shadow(0 0 0px #fbbf24);
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 5px #fbbf24);
+  }
+}
+
+@keyframes puffPulse {
+  from {
+    transform: scale(0.85) translateY(0);
+    opacity: 0.7;
+  }
+  to {
+    transform: scale(1.25) translateY(-1.5px);
+    opacity: 1;
+  }
+}
+
+@media (max-width: 679px) {
+  .navbar-search-row {
+    padding-top: 10px;
+    margin-top: 4px;
+  }
+
+  .snow-plow-track {
+    top: -12px;
+    left: 12px;
+    right: 12px;
+  }
+
+  .jcb-svg {
+    width: 24px;
+    height: 15px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jcb-runner,
+  .jcb-body,
+  .jcb-svg,
+  .jcb-beacon,
+  .jcb-snow-puff {
+    animation: none !important;
+  }
+}
+
 @keyframes toastIn {
   from { opacity: 0; transform: translate(-50%, 10px); }
   to { opacity: 1; transform: translate(-50%, 0); }
