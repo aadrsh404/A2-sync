@@ -323,7 +323,13 @@ export default function App() {
       setLobbyOpen(true);
       return;
     }
-    socketRef.current?.emit('player:load', { roomId, track, autoplay: true });
+    let adminToken = '';
+    try {
+      adminToken = localStorage.getItem('a2sync_admin_token') || '';
+    } catch {
+      // Ignore
+    }
+    socketRef.current?.emit('player:load', { roomId, track, autoplay: true, adminToken });
   }
 
   function handleQueueAdd(track) {

@@ -181,7 +181,9 @@ function getOrCreateRoom(roomId) {
       emptyAt: null,
       participants: new Map(),
       playback: {
+        sourceType: 'youtube',
         videoId: null,
+        mediaUrl: '',
         title: '',
         author: '',
         thumbnail: '',
@@ -261,16 +263,38 @@ function pushSystemMessage(room, text) {
   return msg;
 }
 
+function isSafeHttpUrl(raw) {
+  try {
+    const u = new URL(String(raw || '').trim());
+    return u.protocol === 'https:' || u.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 function normalizeTrack(input) {
   if (!input || !input.videoId) return null;
-  const videoId = String(input.videoId).trim().slice(0, 20);
-  if (!/^[a-zA-Z0-9_-]{6,20}$/.test(videoId)) return null;
+  const sourceType = ['youtube', 'video', 'hls', 'embed'].includes(input.sourceType)
+    ? input.sourceType
+    : 'youtube';
+  const videoId = String(input.videoId).trim().slice(0, 64);
+  if (!/^[a-zA-Z0-9_-]{4,64}$/.test(videoId)) return null;
+
+  let mediaUrl = '';
+  if (sourceType !== 'youtube') {
+    if (!isSafeHttpUrl(input.mediaUrl)) return null;
+    mediaUrl = String(input.mediaUrl).trim().slice(0, 1200);
+  }
+
   return {
+    sourceType,
     videoId,
-    title: String(input.title || 'YouTube Video').trim().slice(0, 140),
-    author: String(input.author || 'YouTube').trim().slice(0, 80),
+    mediaUrl,
+    title: String(input.title || (sourceType === 'youtube' ? 'YouTube Video' : 'Movie')).trim().slice(0, 140),
+    author: String(input.author || (sourceType === 'youtube' ? 'YouTube' : 'Movie Night')).trim().slice(0, 80),
     thumbnail:
-      String(input.thumbnail || '').trim() || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      String(input.thumbnail || '').trim() ||
+      (sourceType === 'youtube' ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : '/logo.png'),
     duration: String(input.duration || '').trim().slice(0, 20),
   };
 }
@@ -1137,11 +1161,18 @@ io.on('connection', (socket) => {
     const sender = participant?.name || 'Someone';
     const track = normalizeTrack(payload.track);
     if (!track) return;
+    if (track.sourceType !== 'youtube') {
+      const authToken = String(payload.adminToken || '').trim();
+      if (!authToken || !ADMIN_TOKENS.has(authToken)) {
+        socket.emit('room:error', { message: 'Unlock admin mode to load movie links.' });
+        return;
+      }
+    }
 
     recordHistory(room, track.videoId);
     room.playback = {
       ...track,
-      isPlaying: payload.autoplay !== false,
+      isPlaying: track.sourceType === 'embed' ? true : payload.autoplay !== false,
       currentTime: 0,
       updatedAt: Date.now(),
       updatedBy: sender,
@@ -1358,6 +1389,13 @@ io.on('connection', (socket) => {
     if (!room) return;
     const track = normalizeTrack(payload.track);
     if (!track) return;
+    if (track.sourceType !== 'youtube') {
+      const authToken = String(payload.adminToken || '').trim();
+      if (!authToken || !ADMIN_TOKENS.has(authToken)) {
+        socket.emit('room:error', { message: 'Unlock admin mode to load movie links.' });
+        return;
+      }
+    }
     const sender = room.participants.get(socket.id)?.name || 'Someone';
 
     const entry = {

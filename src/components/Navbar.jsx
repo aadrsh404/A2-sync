@@ -10,8 +10,10 @@ import {
   Loader2,
   Sparkles,
   ArrowUpLeft,
+  Film,
 } from 'lucide-react';
 import { extractYouTubeId } from '../lib/youtube';
+import { resolveMovieInput } from '../lib/mediaSource';
 
 const MOOD_CHIPS = [
   'Arijit Singh romantic songs',
@@ -40,6 +42,10 @@ export default function Navbar({
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
+  const [movieOpen, setMovieOpen] = useState(false);
+  const [movieUrl, setMovieUrl] = useState('');
+  const [movieTitle, setMovieTitle] = useState('');
+  const [movieErr, setMovieErr] = useState('');
   const wrapRef = useRef(null);
   const searchDebounceRef = useRef(null);
   const suggestDebounceRef = useRef(null);
@@ -185,6 +191,20 @@ export default function Navbar({
     setSuggestions([]);
   }
 
+  function handleMovieSubmit(e) {
+    e.preventDefault();
+    const resolved = resolveMovieInput(movieUrl, movieTitle);
+    if (!resolved) {
+      setMovieErr('Paste a valid http/https movie link (.mp4, .m3u8, Drive, YouTube, or embed).');
+      return;
+    }
+    setMovieErr('');
+    onPlayNow(resolved);
+    setMovieOpen(false);
+    setMovieUrl('');
+    setMovieTitle('');
+  }
+
   const uniqueNames = Array.from(new Set(participants.map((p) => p.name).filter(Boolean)));
   const isSyncedWithPartner = participants.length >= 2;
   const partnerLabel = (() => {
@@ -232,6 +252,21 @@ export default function Navbar({
             <span className={`status-dot ${isSyncedWithPartner ? 'status-dot--live' : ''}`} />
             <span className="partner-pill-text">{partnerLabel}</span>
           </div>
+
+          {adminState?.unlocked && (
+            <button
+              type="button"
+              className={`icon-pill-btn ${movieOpen ? 'icon-pill-btn--active' : ''}`}
+              onClick={() => {
+                setMovieErr('');
+                setMovieOpen((v) => !v);
+              }}
+              title="Watch movie link together"
+            >
+              <Film size={14} />
+              <span className="hide-xs">Movie</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -419,6 +454,77 @@ export default function Navbar({
         <span className={`status-dot ${isSyncedWithPartner ? 'status-dot--live' : ''}`} />
         <span>{partnerLabel}</span>
       </div>
+
+      {/* Admin-Only Movie Link Modal */}
+      {movieOpen && adminState?.unlocked && (
+        <div
+          className="movie-modal-backdrop"
+          onClick={() => setMovieOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Play movie link together"
+        >
+          <form
+            className="movie-modal"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleMovieSubmit}
+          >
+            <div className="movie-modal-head">
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                <Film size={16} color="#38bdf8" />
+                <strong>Movie Link Player</strong>
+              </span>
+              <button
+                type="button"
+                className="search-clear-btn"
+                onClick={() => setMovieOpen(false)}
+                aria-label="Close movie modal"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p className="movie-modal-sub">
+              Paste a direct <strong>.mp4</strong>, <strong>.m3u8</strong> (HLS),{' '}
+              <strong>Google Drive</strong>, <strong>YouTube</strong>, or embed URL.
+            </p>
+            <input
+              type="url"
+              className="lobby-input"
+              value={movieUrl}
+              onChange={(e) => {
+                setMovieUrl(e.target.value);
+                if (movieErr) setMovieErr('');
+              }}
+              placeholder="https://... movie or video link"
+              autoFocus
+              required
+            />
+            <input
+              type="text"
+              className="lobby-input"
+              value={movieTitle}
+              onChange={(e) => setMovieTitle(e.target.value)}
+              placeholder="Movie title (optional)"
+              maxLength={80}
+            />
+            {movieErr && <div className="lobby-pin-error">{movieErr}</div>}
+            <div className="movie-modal-actions">
+              <button
+                type="button"
+                className="lobby-btn-join"
+                onClick={() => setMovieOpen(false)}
+                style={{ justifyContent: 'center' }}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="lobby-btn-primary" style={{ marginTop: 0 }}>
+                <Play size={15} fill="currentColor" />
+                Watch Together
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </header>
   );
 }

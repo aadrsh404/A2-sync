@@ -89,6 +89,8 @@ export default function PlayerStage({
   onDurationChange,
 }) {
   const hostRef = useRef(null);
+  const videoElRef = useRef(null);
+  const hlsRef = useRef(null);
   const playerRef = useRef(null);
   const readyRef = useRef(false);
   const suppressEmitRef = useRef(false);
@@ -294,15 +296,134 @@ export default function PlayerStage({
     };
   }, []);
 
+  const sourceType = playback?.sourceType || 'youtube';
+  const isYouTube = sourceType === 'youtube';
+  const isNativeVideo = sourceType === 'video' || sourceType === 'hls';
+  const isEmbed = sourceType === 'embed';
+
+  // Pause YouTube player cleanly whenever switching to a Movie link (video/hls/embed)
   useEffect(() => {
-    if (!playerReady || !playback?.videoId) return;
+    if (!isYouTube && readyRef.current) {
+      suppressEmitRef.current = true;
+      try {
+        playerRef.current?.pauseVideo?.();
+      } catch {
+        // Ignore
+      }
+      setTimeout(() => {
+        suppressEmitRef.current = false;
+      }, 400);
+    }
+  }, [isYouTube, playback?.videoId]);
+
+  // Attach native HTML5 <video> or dynamically-loaded HLS.js for .m3u8 streams
+  useEffect(() => {
+    if (!isNativeVideo || !playback?.mediaUrl) return;
+    const video = videoElRef.current;
+    if (!video) return;
+
+    let cancelled = false;
+
+    const setupSource = async () => {
+      if (hlsRef.current) {
+        try {
+          hlsRef.current.destroy();
+        } catch {
+          // Ignore
+        }
+        hlsRef.current = null;
+      }
+
+      if (sourceType === 'hls' && !video.canPlayType('application/vnd.apple.mpegurl')) {
+        try {
+          if (!window.Hls) {
+            await new Promise((resolve, reject) => {
+              const s = document.createElement('script');
+              s.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js';
+              s.async = true;
+              s.onload = resolve;
+              s.onerror = reject;
+              document.head.appendChild(s);
+            });
+          }
+          if (!cancelled && window.Hls?.isSupported()) {
+            const hls = new window.Hls();
+            hls.loadSource(playback.mediaUrl);
+            hls.attachMedia(video);
+            hlsRef.current = hls;
+            return;
+          }
+        } catch {
+          // Fall back to direct src
+        }
+      }
+
+      if (!cancelled) {
+        video.src = playback.mediaUrl;
+      }
+    };
+
+    setupSource();
+
+    return () => {
+      cancelled = true;
+      if (hlsRef.current) {
+        try {
+          hlsRef.current.destroy();
+        } catch {
+          // Ignore
+        }
+        hlsRef.current = null;
+      }
+    };
+  }, [isNativeVideo, sourceType, playback?.mediaUrl]);
+
+  function applyRemoteNativeVideoState(pb, { forceSeek = false } = {}) {
+    const video = videoElRef.current;
+    if (!video || !pb?.mediaUrl) return;
+    const targetTime = computeTargetTime(pb);
+    const isSelfEcho =
+      Boolean(selfId) &&
+      pb._actorId === selfId &&
+      pb._reason !== 'resync' &&
+      pb._reason !== 'load';
+    if (isSelfEcho) return;
+
+    suppressEmitRef.current = true;
+    setTimeout(() => {
+      suppressEmitRef.current = false;
+    }, 450);
+
+    try {
+      if (forceSeek || Math.abs((video.currentTime || 0) - targetTime) > 1.2) {
+        video.currentTime = targetTime;
+      }
+      if (pb.isPlaying) {
+        video.play()?.catch(() => setNeedsUnlock(true));
+      } else {
+        video.pause();
+        setNeedsUnlock(false);
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  useEffect(() => {
+    if (!playback?.videoId) return;
+    if (isNativeVideo) {
+      applyRemoteNativeVideoState(playback, { forceSeek: Boolean(playback._forceSeek) });
+      return;
+    }
+    if (!isYouTube || !playerReady) return;
     applyRemoteState(playback, { forceSeek: Boolean(playback._forceSeek) });
-  }, [playerReady, playbackVersion]);
+  }, [playerReady, playbackVersion, isNativeVideo, isYouTube]);
 
   useEffect(() => {
     const id = setInterval(() => {
       const player = playerRef.current;
       if (!player || !readyRef.current || !playbackRef.current?.videoId) return;
+      if (playbackRef.current.sourceType && playbackRef.current.sourceType !== 'youtube') return;
       try {
         const d = Number(player.getDuration?.() || 0);
         if (Number.isFinite(d) && d > 0) {
@@ -359,6 +480,23 @@ export default function PlayerStage({
 
   function handleUnlockTap() {
     setNeedsUnlock(false);
+    if (isNativeVideo) {
+      const video = videoElRef.current;
+      if (!video) return;
+      const target = computeTargetTime(playback);
+      suppressEmitRef.current = true;
+      setTimeout(() => {
+        suppressEmitRef.current = false;
+      }, 600);
+      try {
+        video.muted = false;
+        video.currentTime = target;
+        video.play()?.catch(() => {});
+      } catch {
+        // Ignore
+      }
+      return;
+    }
     const player = playerRef.current;
     if (!player || !playback?.videoId) return;
     const target = computeTargetTime(playback);
@@ -376,8 +514,26 @@ export default function PlayerStage({
   }
 
   function handleTogglePlayPause() {
-    if (!playback?.videoId) return;
+    if (!playback?.videoId || isEmbed) return;
     setNeedsUnlock(false);
+    if (isNativeVideo) {
+      const video = videoElRef.current;
+      if (!video) return;
+      const current = Number(video.currentTime || localTime || 0);
+      suppressEmitRef.current = true;
+      setTimeout(() => {
+        suppressEmitRef.current = false;
+      }, 450);
+      if (playback.isPlaying) {
+        video.pause();
+        onPauseEmit(current);
+      } else {
+        video.muted = false;
+        video.play()?.catch(() => {});
+        onPlayEmit(current);
+      }
+      return;
+    }
     const player = playerRef.current;
     const current = Number(player?.getCurrentTime?.() || localTime || 0);
     if (playback.isPlaying) {
@@ -404,7 +560,11 @@ export default function PlayerStage({
     onTimeTick?.(t);
     setIsDragging(false);
     suppressEmitRef.current = true;
-    playerRef.current?.seekTo?.(t, true);
+    if (isNativeVideo && videoElRef.current) {
+      videoElRef.current.currentTime = t;
+    } else {
+      playerRef.current?.seekTo?.(t, true);
+    }
     setTimeout(() => {
       suppressEmitRef.current = false;
     }, 600);
@@ -434,10 +594,69 @@ export default function PlayerStage({
         )}
 
         <div className="player-card">
-          <div className={`player-viewport ${vibeMode && hasTrack ? 'player-viewport--vibe' : ''}`}>
-            <div className="yt-host">
+          <div className={`player-viewport ${vibeMode && hasTrack && isYouTube ? 'player-viewport--vibe' : ''}`}>
+            {/* YouTube Player Host (hidden when playing Movie link) */}
+            <div className="yt-host" style={{ display: isYouTube ? 'block' : 'none' }}>
               <div ref={hostRef} style={{ width: '100%', height: '100%' }} />
             </div>
+
+            {/* Direct MP4 / WebM / HLS (.m3u8) Synced Movie Player */}
+            {hasTrack && isNativeVideo && (
+              <video
+                ref={videoElRef}
+                className="movie-video-el"
+                controls
+                playsInline
+                preload="metadata"
+                onPlay={(e) => {
+                  setNeedsUnlock(false);
+                  setLocalPlaying(true);
+                  if (!suppressEmitRef.current && !playbackRef.current?.isPlaying) {
+                    onPlayEmit(Number(e.currentTarget.currentTime || 0));
+                  }
+                }}
+                onPause={(e) => {
+                  setLocalPlaying(false);
+                  if (!suppressEmitRef.current && playbackRef.current?.isPlaying) {
+                    onPauseEmit(Number(e.currentTarget.currentTime || 0));
+                  }
+                }}
+                onSeeked={(e) => {
+                  if (!suppressEmitRef.current) {
+                    onSeekEmit(Number(e.currentTarget.currentTime || 0));
+                  }
+                }}
+                onTimeUpdate={(e) => {
+                  const t = Number(e.currentTarget.currentTime || 0);
+                  const d = Number(e.currentTarget.duration || 0);
+                  if (Number.isFinite(d) && d > 0) setDuration(d);
+                  if (!isDragging) {
+                    setLocalTime(t);
+                    onTimeTick?.(t);
+                  }
+                }}
+                onEnded={() => {
+                  if (playback?.videoId) onEndedEmit(playback.videoId);
+                }}
+              />
+            )}
+
+            {/* Google Drive / Vimeo / Embed IFrame Movie Player */}
+            {hasTrack && isEmbed && (
+              <div className="movie-embed-wrap">
+                <iframe
+                  src={playback.mediaUrl}
+                  title={playback.title || 'Movie player'}
+                  allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+                  allowFullScreen
+                  referrerPolicy="no-referrer-when-downgrade"
+                  className="movie-embed-iframe"
+                />
+                <div className="embed-sync-badge">
+                  External embed • press play together
+                </div>
+              </div>
+            )}
 
             {/* Empty Stage */}
             {!hasTrack && (

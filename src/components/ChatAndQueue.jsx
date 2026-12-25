@@ -165,7 +165,7 @@ export default function ChatAndQueue({
   // Fetch synced lyrics matched closely by title, artist, AND exact YouTube video duration
   useEffect(() => {
     const videoId = playback?.videoId;
-    if (!videoId) {
+    if (!videoId || (playback?.sourceType && playback.sourceType !== 'youtube')) {
       fetchedKeyRef.current = { videoId: null, dur: 0 };
       setLyricsState({
         videoId: null,
