@@ -3769,10 +3769,20 @@ body,
   display: block;
 }
 
-.embed-sync-badge {
+.embed-top-bar {
   position: absolute;
   top: 8px;
   left: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.embed-sync-badge {
   padding: 3px 9px;
   border-radius: var(--radius-pill);
   background: rgba(7, 9, 15, 0.78);
@@ -3781,6 +3791,28 @@ body,
   font-weight: 600;
   color: #cbd5e1;
   pointer-events: none;
+}
+
+.embed-fs-btn {
+  pointer-events: auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(7, 9, 15, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #f8fafc;
+  font-size: 14px;
+  line-height: 1;
+}
+
+@media (max-width: 679px) {
+  .player-viewport--embed {
+    max-height: 44dvh;
+    aspect-ratio: 16 / 10;
+  }
 }
 
 /* Subtle Twinkling Stars & Shooting Stars Inside Top Navbar */

@@ -90,6 +90,7 @@ export default function PlayerStage({
 }) {
   const hostRef = useRef(null);
   const videoElRef = useRef(null);
+  const embedRef = useRef(null);
   const hlsRef = useRef(null);
   const playerRef = useRef(null);
   const readyRef = useRef(false);
@@ -577,6 +578,22 @@ export default function PlayerStage({
   const partnerOnline = participants.length >= 2;
   const latestMoment = moments[moments.length - 1] || null;
 
+  function handleEmbedFullscreen() {
+    const el = embedRef.current;
+    if (!el) return;
+    try {
+      if (document.fullscreenElement) {
+        document.exitFullscreen?.();
+      } else if (el.requestFullscreen) {
+        el.requestFullscreen();
+      } else if (el.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen();
+      }
+    } catch {
+      // Ignore if browser restricts fullscreen
+    }
+  }
+
   return (
     <div className="player-column">
       {/* Dynamic Ambient Light Cinema Halo around the player */}
@@ -594,7 +611,11 @@ export default function PlayerStage({
         )}
 
         <div className="player-card">
-          <div className={`player-viewport ${vibeMode && hasTrack && isYouTube ? 'player-viewport--vibe' : ''}`}>
+          <div
+            className={`player-viewport ${
+              vibeMode && hasTrack && isYouTube ? 'player-viewport--vibe' : ''
+            } ${hasTrack && isEmbed ? 'player-viewport--embed' : ''}`}
+          >
             {/* YouTube Player Host (hidden when playing Movie link) */}
             <div className="yt-host" style={{ display: isYouTube ? 'block' : 'none' }}>
               <div ref={hostRef} style={{ width: '100%', height: '100%' }} />
@@ -643,17 +664,28 @@ export default function PlayerStage({
 
             {/* Google Drive / Vimeo / Embed IFrame Movie Player */}
             {hasTrack && isEmbed && (
-              <div className="movie-embed-wrap">
+              <div className="movie-embed-wrap" ref={embedRef}>
                 <iframe
                   src={playback.mediaUrl}
                   title={playback.title || 'Movie player'}
                   allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
                   allowFullScreen
-                  referrerPolicy="no-referrer-when-downgrade"
+                  referrerPolicy="no-referrer"
                   className="movie-embed-iframe"
                 />
-                <div className="embed-sync-badge">
-                  External embed • press play together
+                <div className="embed-top-bar">
+                  <div className="embed-sync-badge">
+                    External embed • press play together
+                  </div>
+                  <button
+                    type="button"
+                    className="embed-fs-btn"
+                    onClick={handleEmbedFullscreen}
+                    title="Fullscreen"
+                    aria-label="Fullscreen"
+                  >
+                    ⛶
+                  </button>
                 </div>
               </div>
             )}
