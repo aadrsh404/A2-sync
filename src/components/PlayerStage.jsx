@@ -85,6 +85,7 @@ export default function PlayerStage({
   onMoment,
   onToggleVibe,
   onTimeTick,
+  onDurationChange,
 }) {
   const hostRef = useRef(null);
   const playerRef = useRef(null);
@@ -303,7 +304,12 @@ export default function PlayerStage({
       if (!player || !readyRef.current || !playbackRef.current?.videoId) return;
       try {
         const d = Number(player.getDuration?.() || 0);
-        if (Number.isFinite(d) && d > 0) setDuration(d);
+        if (Number.isFinite(d) && d > 0) {
+          setDuration((prev) => {
+            if (Math.abs(prev - d) > 1) onDurationChange?.(d);
+            return d;
+          });
+        }
         if (!isDragging) {
           const t = Number(player.getCurrentTime?.() || 0);
           if (Number.isFinite(t)) {
@@ -315,7 +321,7 @@ export default function PlayerStage({
       } catch {
         // Ignore
       }
-    }, 450);
+    }, 250);
     return () => clearInterval(id);
   }, [isDragging]);
 

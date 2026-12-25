@@ -55,6 +55,7 @@ export default function App() {
   });
   const [playbackVersion, setPlaybackVersion] = useState(0);
   const [liveTime, setLiveTime] = useState(0);
+  const [liveDuration, setLiveDuration] = useState(0);
   const [queue, setQueue] = useState([]);
   const [radioMode, setRadioMode] = useState(true);
   const [sleepEndsAt, setSleepEndsAt] = useState(null);
@@ -156,11 +157,17 @@ export default function App() {
 
     socket.on('player:state', ({ playback: nextPlayback, forceSeek, reason, actorId }) => {
       if (!nextPlayback) return;
-      setPlayback({
-        ...nextPlayback,
-        _forceSeek: Boolean(forceSeek),
-        _reason: reason || '',
-        _actorId: actorId || '',
+      setPlayback((prev) => {
+        if (prev.videoId !== nextPlayback.videoId) {
+          setLiveDuration(0);
+          setLiveTime(0);
+        }
+        return {
+          ...nextPlayback,
+          _forceSeek: Boolean(forceSeek),
+          _reason: reason || '',
+          _actorId: actorId || '',
+        };
       });
       setPlaybackVersion((v) => v + 1);
     });
@@ -410,6 +417,7 @@ export default function App() {
           onMoment={handleMoment}
           onToggleVibe={() => setVibeMode((v) => !v)}
           onTimeTick={setLiveTime}
+          onDurationChange={setLiveDuration}
         />
 
         <ChatAndQueue
@@ -418,6 +426,7 @@ export default function App() {
           selfId={self.id}
           playback={playback}
           liveTime={liveTime}
+          liveDuration={liveDuration}
           typingUsers={typingUsers}
           onSendMessage={handleSendMessage}
           onReactToMessage={handleReactToMessage}

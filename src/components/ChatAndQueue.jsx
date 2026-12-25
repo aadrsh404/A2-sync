@@ -29,6 +29,7 @@ export default function ChatAndQueue({
   selfId,
   playback,
   liveTime,
+  liveDuration,
   typingUsers,
   onSendMessage,
   onReactToMessage,
@@ -45,6 +46,10 @@ export default function ChatAndQueue({
   const [holdingHeart, setHoldingHeart] = useState(false);
   const [miniHearts, setMiniHearts] = useState([]);
   const [lyricsFocusMode, setLyricsFocusMode] = useState(true);
+  const [lyricOffset, setLyricOffset] = useState(0);
+  const [smoothTime, setSmoothTime] = useState(0);
+  const timeAnchorRef = useRef({ time: 0, perf: performance.now() });
+  const fetchedKeyRef = useRef({ videoId: null, dur: 0 });
 
   const [lyricsState, setLyricsState] = useState({
     videoId: null,
@@ -112,10 +117,55 @@ export default function ChatAndQueue({
     }
   }, [messages.length, tab]);
 
-  // Fetch synced lyrics whenever track changes
+  // Anchor smooth lyric clock whenever player reports updated playback second
+  useEffect(() => {
+    timeAnchorRef.current = { time: Number(liveTime || 0), perf: performance.now() };
+    setSmoothTime(Number(liveTime || 0));
+  }, [liveTime, playback?.videoId]);
+
+  // High-precision 100ms interpolation for Apple-Music-smooth lyric line changes
+  useEffect(() => {
+    if (!playback?.isPlaying) return;
+    const id = setInterval(() => {
+      const elapsed = Math.max(0, (performance.now() - timeAnchorRef.current.perf) / 1000);
+      setSmoothTime(timeAnchorRef.current.time + elapsed);
+    }, 100);
+    return () => clearInterval(id);
+  }, [playback?.isPlaying, playback?.videoId]);
+
+  // Load saved per-song manual offset if user ever nudged it
+  useEffect(() => {
+    if (!playback?.videoId) {
+      setLyricOffset(0);
+      return;
+    }
+    try {
+      const saved = Number(localStorage.getItem(`a2sync_lrc_off_${playback.videoId}`) || 0);
+      setLyricOffset(Number.isFinite(saved) ? saved : 0);
+    } catch {
+      setLyricOffset(0);
+    }
+  }, [playback?.videoId]);
+
+  function nudgeOffset(delta) {
+    setLyricOffset((prev) => {
+      const next = Math.round((prev + delta) * 10) / 10;
+      try {
+        if (playback?.videoId) {
+          localStorage.setItem(`a2sync_lrc_off_${playback.videoId}`, String(next));
+        }
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+  }
+
+  // Fetch synced lyrics matched closely by title, artist, AND exact YouTube video duration
   useEffect(() => {
     const videoId = playback?.videoId;
     if (!videoId) {
+      fetchedKeyRef.current = { videoId: null, dur: 0 };
       setLyricsState({
         videoId: null,
         loading: false,
@@ -129,13 +179,29 @@ export default function ChatAndQueue({
       return;
     }
 
-    let cancelled = false;
-    setLyricsState((prev) => ({ ...prev, videoId, loading: true, found: false, lines: [], plainLyrics: '' }));
+    const dur = Math.round(Number(liveDuration || 0));
+    const prevKey = fetchedKeyRef.current;
+    // Skip duplicate fetch if same video and duration didn't meaningfully change
+    if (prevKey.videoId === videoId && (dur === 0 || Math.abs(prevKey.dur - dur) < 4)) {
+      return;
+    }
 
+    fetchedKeyRef.current = { videoId, dur };
+    let cancelled = false;
+    setLyricsState((prev) => ({
+      ...prev,
+      videoId,
+      loading: true,
+      found: false,
+      lines: [],
+      plainLyrics: '',
+    }));
+
+    const durQuery = dur > 15 ? `&duration=${dur}` : '';
     fetch(
       `/api/lyrics?title=${encodeURIComponent(playback.title || '')}&artist=${encodeURIComponent(
         playback.author || ''
-      )}`
+      )}${durQuery}`
     )
       .then((r) => r.json())
       .then((data) => {
@@ -168,21 +234,22 @@ export default function ChatAndQueue({
     return () => {
       cancelled = true;
     };
-  }, [playback?.videoId, playback?.title, playback?.author]);
+  }, [playback?.videoId, playback?.title, playback?.author, liveDuration]);
 
-  // Determine currently active lyric line
+  // Determine exact active lyric line with beat-tight lead (+0.08s) + optional manual nudge
   const activeLyricIndex = useMemo(() => {
     if (!lyricsState.synced || lyricsState.lines.length === 0) return -1;
+    const adjustedTime = smoothTime + lyricOffset + 0.08;
     let idx = -1;
     for (let i = 0; i < lyricsState.lines.length; i++) {
-      if (lyricsState.lines[i].time <= liveTime + 0.35) {
+      if (lyricsState.lines[i].time <= adjustedTime) {
         idx = i;
       } else {
         break;
       }
     }
     return idx;
-  }, [lyricsState.synced, lyricsState.lines, liveTime]);
+  }, [lyricsState.synced, lyricsState.lines, smoothTime, lyricOffset]);
 
   useEffect(() => {
     if (tab === 'lyrics' && activeLyricRef.current) {
@@ -520,14 +587,25 @@ export default function ChatAndQueue({
                       : `${lyricsState.artistName} • Tap a line to jump`}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  className="lyrics-mode-toggle"
-                  onClick={() => setLyricsFocusMode((v) => !v)}
-                  title={lyricsFocusMode ? 'Show all lyrics' : 'Show active line only'}
-                >
-                  {lyricsFocusMode ? 'All Lines' : 'Focus'}
-                </button>
+                <div className="lyrics-header-controls">
+                  <div className="lyric-nudge-pill" title="Fine-tune lyrics timing">
+                    <button type="button" onClick={() => nudgeOffset(-0.5)} aria-label="Delay lyrics 0.5s">
+                      −
+                    </button>
+                    <span>{lyricOffset === 0 ? 'Sync' : `${lyricOffset > 0 ? '+' : ''}${lyricOffset}s`}</span>
+                    <button type="button" onClick={() => nudgeOffset(0.5)} aria-label="Advance lyrics 0.5s">
+                      +
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="lyrics-mode-toggle"
+                    onClick={() => setLyricsFocusMode((v) => !v)}
+                    title={lyricsFocusMode ? 'Show all lyrics' : 'Show active line only'}
+                  >
+                    {lyricsFocusMode ? 'All' : 'Focus'}
+                  </button>
+                </div>
               </div>
 
               {lyricsFocusMode ? (

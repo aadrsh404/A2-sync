@@ -608,8 +608,52 @@ function parseLrc(lrcText) {
   return lines.sort((a, b) => a.time - b.time);
 }
 
-async function fetchLyricsFromLrclib(rawTitle, rawAuthor) {
+const VARIANT_KEYWORDS = ['remix', 'slowed', 'reverb', 'lofi', 'lo-fi', 'cover', 'karaoke', 'instrumental', 'acoustic', 'unplugged', 'reprise', 'mashup', 'live', 'dj', 'sped up'];
+
+function scoreLrclibCandidate(item, cleanTitle, cleanAuthor, rawTitleLower, targetDuration) {
+  if (!item) return -9999;
+  const hasSynced = Boolean(item.syncedLyrics && item.syncedLyrics.trim().length > 20);
+  const hasPlain = Boolean(item.plainLyrics && item.plainLyrics.trim().length > 20);
+  if (!hasSynced && !hasPlain) return -9999;
+
+  let score = hasSynced ? 200 : 20;
+  const tName = String(item.trackName || '').toLowerCase().trim();
+  const aName = String(item.artistName || '').toLowerCase().trim();
+  const ct = String(cleanTitle || '').toLowerCase().trim();
+  const ca = String(cleanAuthor || '').toLowerCase().trim();
+
+  // Exact/partial title similarity
+  if (ct && tName === ct) score += 90;
+  else if (ct && (tName.includes(ct) || ct.includes(tName))) score += 50;
+
+  // Artist match
+  if (ca && (aName.includes(ca) || ca.includes(aName))) score += 35;
+
+  // Penalize mismatched variants (e.g., matching a Slowed/Remix when playing original!)
+  for (const kw of VARIANT_KEYWORDS) {
+    const queryHas = rawTitleLower.includes(kw);
+    const candHas = tName.includes(kw) || aName.includes(kw);
+    if (!queryHas && candHas) score -= 75;
+    if (queryHas && candHas) score += 25;
+  }
+
+  // Duration closeness is HUGE for Apple-Music-exact sync!
+  const itemDur = Number(item.duration || 0);
+  if (Number.isFinite(targetDuration) && targetDuration > 15 && itemDur > 15) {
+    const diff = Math.abs(itemDur - targetDuration);
+    if (diff <= 1.5) score += 160;
+    else if (diff <= 3.5) score += 110;
+    else if (diff <= 6) score += 60;
+    else if (diff <= 12) score += 10;
+    else score -= Math.min(180, diff * 4);
+  }
+
+  return score;
+}
+
+async function fetchLyricsFromLrclib(rawTitle, rawAuthor, targetDuration = 0) {
   const { title, author } = cleanSongQuery(rawTitle, rawAuthor);
+  const rawTitleLower = String(rawTitle || '').toLowerCase();
   const parts = String(title).split(/\s*-\s*/).map((s) => s.trim()).filter(Boolean);
   const candidates = [];
 
@@ -625,7 +669,10 @@ async function fetchLyricsFromLrclib(rawTitle, rawAuthor) {
     }
   }
 
+  const allMatches = [];
+  const seenIds = new Set();
   const seenQueries = new Set();
+
   for (const q of candidates) {
     const cleanQ = q.trim();
     if (!cleanQ || cleanQ.length < 2 || seenQueries.has(cleanQ.toLowerCase())) continue;
@@ -636,32 +683,60 @@ async function fetchLyricsFromLrclib(rawTitle, rawAuthor) {
       const timer = setTimeout(() => controller.abort(), 5000);
       const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(cleanQ)}`, {
         signal: controller.signal,
-        headers: { 'User-Agent': 'A2Sync/1.0 (https://github.com/a2sync)' },
+        headers: { 'User-Agent': 'A2Sync/1.0 (https://a2sync.onrender.com)' },
       });
       clearTimeout(timer);
       if (!res.ok) continue;
       const list = await res.json();
-      if (!Array.isArray(list) || list.length === 0) continue;
+      if (!Array.isArray(list)) continue;
 
-      const best =
-        list.find((item) => item.syncedLyrics && item.syncedLyrics.trim().length > 20) ||
-        list.find((item) => item.plainLyrics && item.plainLyrics.trim().length > 20);
-      if (best) {
-        return {
-          found: true,
-          trackName: best.trackName || title,
-          artistName: best.artistName || author,
-          synced: Boolean(best.syncedLyrics),
-          lines: parseLrc(best.syncedLyrics),
-          plainLyrics: best.plainLyrics || '',
-        };
+      for (const item of list) {
+        const key = item.id || `${item.trackName}|${item.artistName}|${item.duration}`;
+        if (seenIds.has(key)) continue;
+        seenIds.add(key);
+        allMatches.push(item);
+      }
+      // Stop early if we already found an exact synced duration match!
+      if (targetDuration > 15) {
+        const exact = allMatches.find(
+          (m) => m.syncedLyrics && Math.abs(Number(m.duration || 0) - targetDuration) <= 1.5
+        );
+        if (exact) break;
+      } else if (allMatches.some((m) => m.syncedLyrics)) {
+        break;
       }
     } catch {
       // Try next candidate
     }
   }
 
-  return { found: false, lines: [], plainLyrics: '', synced: false };
+  if (allMatches.length === 0) {
+    return { found: false, lines: [], plainLyrics: '', synced: false, durationDiff: null };
+  }
+
+  allMatches.sort(
+    (a, b) =>
+      scoreLrclibCandidate(b, title, author, rawTitleLower, targetDuration) -
+      scoreLrclibCandidate(a, title, author, rawTitleLower, targetDuration)
+  );
+
+  const best = allMatches[0];
+  const parsedLines = parseLrc(best.syncedLyrics);
+  const durationDiff =
+    targetDuration > 15 && Number(best.duration) > 15
+      ? Number((targetDuration - Number(best.duration)).toFixed(1))
+      : null;
+
+  return {
+    found: Boolean(parsedLines.length > 0 || best.plainLyrics),
+    trackName: best.trackName || title,
+    artistName: best.artistName || author,
+    synced: parsedLines.length > 0,
+    lines: parsedLines,
+    plainLyrics: best.plainLyrics || '',
+    trackDuration: Number(best.duration || 0),
+    durationDiff,
+  };
 }
 
 function recordHistory(room, videoId) {
@@ -744,8 +819,9 @@ app.get('/api/lyrics', async (req, res) => {
   try {
     const title = String(req.query.title || '').trim();
     const artist = String(req.query.artist || '').trim();
+    const duration = Number(req.query.duration || 0);
     if (!title) return res.json({ found: false, lines: [], plainLyrics: '', synced: false });
-    const data = await fetchLyricsFromLrclib(title, artist);
+    const data = await fetchLyricsFromLrclib(title, artist, duration);
     res.json(data);
   } catch {
     res.json({ found: false, lines: [], plainLyrics: '', synced: false });
