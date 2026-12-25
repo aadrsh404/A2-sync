@@ -1597,24 +1597,24 @@ button {
 
 .lobby-bg-image {
   position: fixed;
-  inset: -4%;
+  inset: -3%;
   z-index: 0;
   background-image: url('/lobby-bg.jpg');
   background-size: cover;
-  background-position: 52% 48%;
+  background-position: 54% 48%;
   background-repeat: no-repeat;
-  transform: scale(1.06);
-  filter: saturate(1.08) brightness(0.86);
+  transform: scale(1.04);
+  filter: saturate(1.12) brightness(0.92);
   pointer-events: none;
   animation: lobbyBgDrift 22s ease-in-out infinite alternate;
 }
 
 @keyframes lobbyBgDrift {
   from {
-    transform: scale(1.06) translate3d(0, 0, 0);
+    transform: scale(1.04) translate3d(0, 0, 0);
   }
   to {
-    transform: scale(1.1) translate3d(-0.8%, -0.6%, 0);
+    transform: scale(1.07) translate3d(-0.6%, -0.4%, 0);
   }
 }
 
@@ -1624,31 +1624,64 @@ button {
   z-index: 1;
   pointer-events: none;
   background:
-    radial-gradient(circle at 50% 48%, rgba(7, 9, 18, 0.22) 0%, rgba(7, 9, 18, 0.56) 72%, rgba(5, 7, 13, 0.78) 100%),
-    radial-gradient(circle at 98% 98%, rgba(5, 7, 13, 0.92) 0%, rgba(5, 7, 13, 0.55) 14%, transparent 32%);
-}
-
-@media (max-width: 679px) {
-  .lobby-bg-image {
-    background-position: 54% 46%;
-    transform: scale(1.08);
-    filter: saturate(1.1) brightness(0.82);
-  }
+    radial-gradient(circle at 46% 48%, rgba(7, 9, 18, 0.06) 0%, rgba(7, 9, 18, 0.34) 76%, rgba(5, 7, 13, 0.62) 100%),
+    radial-gradient(circle at 98% 98%, rgba(5, 7, 13, 0.92) 0%, rgba(5, 7, 13, 0.5) 12%, transparent 28%);
 }
 
 .lobby-modal {
   position: relative;
   z-index: 2;
   width: 100%;
-  max-width: 400px;
+  max-width: 390px;
   border-radius: 28px;
-  padding: 28px 22px 24px;
-  background: linear-gradient(165deg, rgba(13, 16, 30, 0.68), rgba(9, 12, 22, 0.78));
-  backdrop-filter: blur(22px) saturate(1.25);
-  -webkit-backdrop-filter: blur(22px) saturate(1.25);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.62), 0 0 70px rgba(251, 113, 133, 0.14);
+  padding: 26px 22px 22px;
+  background: linear-gradient(165deg, rgba(13, 16, 30, 0.52), rgba(9, 12, 22, 0.68));
+  backdrop-filter: blur(14px) saturate(1.28);
+  -webkit-backdrop-filter: blur(14px) saturate(1.28);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.55), 0 0 60px rgba(251, 113, 133, 0.14);
   text-align: center;
+}
+
+/* Desktop: shift glass card to the right so BOTH hands & heart string shine completely clear! */
+@media (min-width: 900px) {
+  .modal-backdrop {
+    justify-content: flex-end;
+    padding-right: clamp(48px, 7vw, 120px);
+  }
+
+  .lobby-bg-image {
+    background-position: 28% 48%;
+  }
+
+  .lobby-bg-vignette {
+    background:
+      linear-gradient(90deg, rgba(5, 7, 13, 0.04) 0%, rgba(5, 7, 13, 0.06) 52%, rgba(5, 7, 13, 0.52) 100%),
+      radial-gradient(circle at 98% 98%, rgba(5, 7, 13, 0.92) 0%, rgba(5, 7, 13, 0.5) 12%, transparent 28%);
+  }
+}
+
+/* Mobile: ultra-clear frosted glass + soft scrim so hands & heart show right through */
+@media (max-width: 899px) {
+  .lobby-bg-image {
+    background-position: 54% 48%;
+    transform: scale(1.05);
+    filter: saturate(1.12) brightness(0.9);
+  }
+
+  .lobby-modal {
+    background: linear-gradient(165deg, rgba(13, 16, 30, 0.36), rgba(9, 12, 22, 0.52));
+    backdrop-filter: blur(8px) saturate(1.25);
+    -webkit-backdrop-filter: blur(8px) saturate(1.25);
+    border-color: rgba(255, 255, 255, 0.22);
+    padding: 20px 16px 18px;
+  }
+
+  .lobby-input,
+  .name-chip {
+    background: rgba(7, 9, 18, 0.42);
+    border-color: rgba(255, 255, 255, 0.18);
+  }
 }
 
 .lobby-close {
