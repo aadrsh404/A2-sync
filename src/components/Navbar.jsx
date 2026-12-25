@@ -12,7 +12,6 @@ import {
   ArrowUpLeft,
 } from 'lucide-react';
 import { extractYouTubeId } from '../lib/youtube';
-import SnowPlow from './SnowPlow.jsx';
 
 const MOOD_CHIPS = [
   'Arijit Singh romantic songs',
@@ -250,7 +249,6 @@ export default function Navbar({
       {/* Spacious Dedicated Real-Time YouTube Search Row */}
       <div className="navbar-search-row">
         <div className="search-wrap" ref={wrapRef}>
-          <SnowPlow />
           <form className="search-box" onSubmit={handleSubmit}>
             <Search size={16} color="#94a3b8" style={{ flexShrink: 0 }} />
             <input
