@@ -2445,7 +2445,7 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px 18px;
+  padding: 20px 22px;
   overflow: hidden;
   text-align: center;
 }
@@ -2473,7 +2473,8 @@ button {
   position: relative;
   z-index: 2;
   width: 100%;
-  max-width: 340px;
+  max-width: 96%;
+  padding: 0 8px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2484,6 +2485,7 @@ button {
   flex-direction: column;
   align-items: center;
   gap: 10px;
+  width: 100%;
   animation: spotlightFadeUp 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -2496,19 +2498,23 @@ button {
 }
 
 .spotlight-line-text {
+  display: block;
+  width: 100%;
   font-family: 'Playfair Display', 'Tiro Devanagari Hindi', Georgia, serif;
   font-style: italic;
-  font-size: clamp(20px, 5.2vw, 27px);
+  font-size: clamp(19px, 4.6vw, 26px);
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.62;
   letter-spacing: 0.01em;
-  background: linear-gradient(135deg, #ffffff 10%, #ffe4e6 55%, #bae6fd 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 0 22px rgba(251, 113, 133, 0.32));
-  word-break: break-word;
-  padding: 2px 4px;
+  color: #fff5f7;
+  text-shadow:
+    0 0 18px rgba(251, 113, 133, 0.38),
+    0 0 36px rgba(56, 189, 248, 0.22),
+    0 2px 10px rgba(0, 0, 0, 0.55);
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+  white-space: normal;
+  padding: 6px 16px;
 }
 
 .spotlight-accent-line {
@@ -2587,11 +2593,12 @@ button {
   font-family: var(--font-sans);
   font-size: 14px;
   font-weight: 600;
-  line-height: 1.55;
+  line-height: 1.62;
   color: rgba(148, 163, 184, 0.65);
   transition: all 0.25s ease;
-  padding: 3px 6px;
+  padding: 5px 14px;
   border-radius: 10px;
+  overflow-wrap: break-word;
 }
 
 .lyric-line:hover {
