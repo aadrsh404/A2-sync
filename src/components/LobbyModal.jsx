@@ -66,6 +66,8 @@ export default function LobbyModal({
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="lobby-title">
+      <div className="lobby-bg-image" aria-hidden="true" />
+      <div className="lobby-bg-vignette" aria-hidden="true" />
       <div className="lobby-modal">
         {roomId && (
           <button

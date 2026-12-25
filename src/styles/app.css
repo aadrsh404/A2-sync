@@ -1590,21 +1590,64 @@ button {
   align-items: center;
   justify-content: center;
   padding: calc(16px + var(--safe-top)) 16px calc(16px + var(--safe-bottom));
-  background: rgba(5, 7, 13, 0.78);
-  backdrop-filter: blur(26px);
-  -webkit-backdrop-filter: blur(26px);
+  background: #070912;
   overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.lobby-bg-image {
+  position: fixed;
+  inset: -4%;
+  z-index: 0;
+  background-image: url('/lobby-bg.jpg');
+  background-size: cover;
+  background-position: 52% 48%;
+  background-repeat: no-repeat;
+  transform: scale(1.06);
+  filter: saturate(1.08) brightness(0.86);
+  pointer-events: none;
+  animation: lobbyBgDrift 22s ease-in-out infinite alternate;
+}
+
+@keyframes lobbyBgDrift {
+  from {
+    transform: scale(1.06) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.1) translate3d(-0.8%, -0.6%, 0);
+  }
+}
+
+.lobby-bg-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 50% 48%, rgba(7, 9, 18, 0.22) 0%, rgba(7, 9, 18, 0.56) 72%, rgba(5, 7, 13, 0.78) 100%),
+    radial-gradient(circle at 98% 98%, rgba(5, 7, 13, 0.92) 0%, rgba(5, 7, 13, 0.55) 14%, transparent 32%);
+}
+
+@media (max-width: 679px) {
+  .lobby-bg-image {
+    background-position: 54% 46%;
+    transform: scale(1.08);
+    filter: saturate(1.1) brightness(0.82);
+  }
 }
 
 .lobby-modal {
   position: relative;
+  z-index: 2;
   width: 100%;
   max-width: 400px;
   border-radius: 28px;
   padding: 28px 22px 24px;
-  background: linear-gradient(165deg, rgba(17, 21, 36, 0.94), rgba(10, 13, 24, 0.97));
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.72), 0 0 70px rgba(251, 113, 133, 0.1);
+  background: linear-gradient(165deg, rgba(13, 16, 30, 0.68), rgba(9, 12, 22, 0.78));
+  backdrop-filter: blur(22px) saturate(1.25);
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.62), 0 0 70px rgba(251, 113, 133, 0.14);
   text-align: center;
 }
 
