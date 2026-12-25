@@ -1,6 +1,6 @@
-/* ==========================================================================
-   A2Sync — Clean Romantic Couple Glassmorphism Design System
-   Built by Aadu & Anshi • Optimized for iPhone (iOS Safari & Brave)
+﻿/* ==========================================================================
+   A2Sync â€” Clean Romantic Couple Glassmorphism Design System
+   Built by Aadu & Anshi â€¢ Optimized for iPhone (iOS Safari & Brave)
    ========================================================================== */
 
 :root {
@@ -687,7 +687,7 @@ button {
 }
 
 /* ==========================================================================
-   Main Split Layout — Sticky Mobile Player + Spacious Couple Chat
+   Main Split Layout â€” Sticky Mobile Player + Spacious Couple Chat
    ========================================================================== */
 .main-workspace {
   flex: 1;
@@ -2367,6 +2367,175 @@ button {
   color: var(--text-muted);
 }
 
+.lyrics-header--row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lyrics-header-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.lyrics-mode-toggle {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #e2e8f0;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.lyrics-mode-toggle:hover {
+  background: rgba(251, 113, 133, 0.18);
+  border-color: rgba(251, 113, 133, 0.42);
+  color: #fff;
+}
+
+/* Stylish Single-Line Spotlight Lyrics Stage */
+.lyrics-spotlight {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 18px;
+  overflow: hidden;
+  text-align: center;
+}
+
+.lyrics-spotlight-bg {
+  position: absolute;
+  inset: -24px;
+  background-size: cover;
+  background-position: center;
+  filter: blur(34px) saturate(1.65) brightness(0.36);
+  transform: scale(1.12);
+  opacity: 0.72;
+  transition: background-image 0.7s ease;
+}
+
+.lyrics-spotlight-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 50% 45%, rgba(251, 113, 133, 0.14), transparent 58%),
+    linear-gradient(180deg, rgba(7, 9, 15, 0.42), rgba(7, 9, 15, 0.76));
+}
+
+.lyrics-spotlight-inner {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 340px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.spotlight-line-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  animation: spotlightFadeUp 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.spotlight-quote-mark {
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: 38px;
+  line-height: 0.6;
+  color: rgba(251, 113, 133, 0.55);
+  user-select: none;
+}
+
+.spotlight-line-text {
+  font-family: 'Playfair Display', Georgia, serif;
+  font-style: italic;
+  font-size: clamp(20px, 5.2vw, 27px);
+  font-weight: 600;
+  line-height: 1.42;
+  letter-spacing: 0.01em;
+  background: linear-gradient(135deg, #ffffff 10%, #ffe4e6 55%, #bae6fd 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 22px rgba(251, 113, 133, 0.32));
+  word-break: break-word;
+}
+
+.spotlight-accent-line {
+  width: 44px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--rose), var(--sky), transparent);
+  opacity: 0.85;
+  animation: accentGlow 2.4s ease-in-out infinite alternate;
+}
+
+@keyframes spotlightFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.95);
+    filter: blur(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes accentGlow {
+  from {
+    width: 30px;
+    opacity: 0.55;
+  }
+  to {
+    width: 58px;
+    opacity: 0.95;
+  }
+}
+
+.spotlight-intro {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'Playfair Display', Georgia, serif;
+  font-style: italic;
+  font-size: 16px;
+  color: rgba(241, 245, 249, 0.72);
+}
+
+.spotlight-dots {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.spotlight-dots span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--rose);
+  animation: typingBounce 1.2s infinite ease-in-out;
+}
+.spotlight-dots span:nth-child(2) {
+  animation-delay: 0.16s;
+}
+.spotlight-dots span:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
 .lyrics-scroll {
   flex: 1;
   overflow-y: auto;
@@ -2792,7 +2961,7 @@ button {
     font-size: 15px;
   }
 
-  /* Side panel stretches cleanly to fill ALL remaining height — internal scroll only! */
+  /* Side panel stretches cleanly to fill ALL remaining height â€” internal scroll only! */
   .side-panel {
     flex: 1;
     min-height: 0;
@@ -2845,7 +3014,7 @@ button {
     padding: 7px 10px 6px;
   }
 
-  .lyrics-scroll {
+.lyrics-scroll {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
@@ -3078,7 +3247,7 @@ body,
     overflow: hidden;
   }
 
-  .lyrics-scroll {
+.lyrics-scroll {
     flex: 1;
     min-height: 0;
     overflow-y: auto;

@@ -44,6 +44,7 @@ export default function ChatAndQueue({
   const [pickerMsgId, setPickerMsgId] = useState(null);
   const [holdingHeart, setHoldingHeart] = useState(false);
   const [miniHearts, setMiniHearts] = useState([]);
+  const [lyricsFocusMode, setLyricsFocusMode] = useState(true);
 
   const [lyricsState, setLyricsState] = useState({
     videoId: null,
@@ -510,31 +511,78 @@ export default function ChatAndQueue({
             </div>
           ) : lyricsState.synced ? (
             <>
-              <div className="lyrics-header">
-                <span className="lyrics-track">{lyricsState.trackName}</span>
-                <span className="lyrics-artist">
-                  {lyricsState.artistName} • Tap a line to jump
-                </span>
+              <div className="lyrics-header lyrics-header--row">
+                <div className="lyrics-header-meta">
+                  <span className="lyrics-track">{lyricsState.trackName}</span>
+                  <span className="lyrics-artist">
+                    {lyricsFocusMode
+                      ? lyricsState.artistName
+                      : `${lyricsState.artistName} • Tap a line to jump`}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="lyrics-mode-toggle"
+                  onClick={() => setLyricsFocusMode((v) => !v)}
+                  title={lyricsFocusMode ? 'Show all lyrics' : 'Show active line only'}
+                >
+                  {lyricsFocusMode ? 'All Lines' : 'Focus'}
+                </button>
               </div>
-              <div className="lyrics-scroll">
-                {lyricsState.lines.map((line, idx) => {
-                  const isActive = idx === activeLyricIndex;
-                  const isPast = idx < activeLyricIndex;
-                  return (
-                    <button
-                      key={`${idx}-${line.time}`}
-                      ref={isActive ? activeLyricRef : null}
-                      type="button"
-                      className={`lyric-line ${isActive ? 'lyric-line--active' : ''} ${
-                        isPast ? 'lyric-line--past' : ''
-                      }`}
-                      onClick={() => onSeekToTime?.(line.time)}
-                    >
-                      {line.text}
-                    </button>
-                  );
-                })}
-              </div>
+
+              {lyricsFocusMode ? (
+                <div className="lyrics-spotlight">
+                  {playback?.thumbnail && (
+                    <div
+                      className="lyrics-spotlight-bg"
+                      style={{ backgroundImage: `url("${playback.thumbnail}")` }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <div className="lyrics-spotlight-scrim" aria-hidden="true" />
+
+                  <div className="lyrics-spotlight-inner">
+                    {activeLyricIndex >= 0 ? (
+                      <div key={activeLyricIndex} className="spotlight-line-card">
+                        <span className="spotlight-quote-mark" aria-hidden="true">“</span>
+                        <div className="spotlight-line-text">
+                          {lyricsState.lines[activeLyricIndex]?.text}
+                        </div>
+                        <span className="spotlight-accent-line" aria-hidden="true" />
+                      </div>
+                    ) : (
+                      <div className="spotlight-intro">
+                        <span className="spotlight-dots" aria-hidden="true">
+                          <span />
+                          <span />
+                          <span />
+                        </span>
+                        <span>Music playing...</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="lyrics-scroll">
+                  {lyricsState.lines.map((line, idx) => {
+                    const isActive = idx === activeLyricIndex;
+                    const isPast = idx < activeLyricIndex;
+                    return (
+                      <button
+                        key={`${idx}-${line.time}`}
+                        ref={isActive ? activeLyricRef : null}
+                        type="button"
+                        className={`lyric-line ${isActive ? 'lyric-line--active' : ''} ${
+                          isPast ? 'lyric-line--past' : ''
+                        }`}
+                        onClick={() => onSeekToTime?.(line.time)}
+                      >
+                        {line.text}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </>
           ) : lyricsState.found && lyricsState.plainLyrics ? (
             <>
