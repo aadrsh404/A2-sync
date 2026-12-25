@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Heart, Sparkles, Copy, Check, MessageCircle, LogIn, X } from 'lucide-react';
+import { Heart, Sparkles, Copy, Check, MessageCircle, LogIn, PlusCircle, X } from 'lucide-react';
 
 export default function LobbyModal({
   isOpen,
@@ -92,7 +92,7 @@ export default function LobbyModal({
         </div>
 
         <p className="lobby-subtitle">
-          A cozy private space to watch &amp; listen together in real time.
+          Watch videos and listen to music together in real time.
         </p>
 
         {/* Identity picker */}
@@ -128,8 +128,8 @@ export default function LobbyModal({
         </div>
 
         <button type="button" className="lobby-btn-primary" onClick={submitCreate}>
-          <Heart size={16} fill="currentColor" />
-          Create Private Room
+          <PlusCircle size={17} />
+          Create Room
         </button>
 
         <div className="lobby-divider">or join</div>

@@ -187,7 +187,7 @@ export default function Navbar({
   const uniqueNames = Array.from(new Set(participants.map((p) => p.name).filter(Boolean)));
   const isSyncedWithPartner = participants.length >= 2;
   const partnerLabel = (() => {
-    if (!roomId) return 'Private Space';
+    if (!roomId) return 'Not in a room';
     if (!isSyncedWithPartner) return 'Waiting for partner to join...';
     const pairText =
       uniqueNames.length >= 2
@@ -290,7 +290,7 @@ export default function Navbar({
                   <div className="search-dropdown-header">
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                       <Heart size={11} color="#fb7185" fill="#fb7185" />
-                      Romantic Picks for Aadu &amp; Anshi
+                      Quick Picks
                     </span>
                     <button
                       type="button"

@@ -334,7 +334,7 @@ export default function ChatAndQueue({
             {messages.length <= 1 && (
               <div className="chat-welcome">
                 <Heart size={18} color="#fb7185" fill="rgba(251, 113, 133, 0.2)" />
-                <span>Send a note, reply, or react while listening together</span>
+                <span>Start chatting while listening together</span>
               </div>
             )}
 
@@ -477,7 +477,7 @@ export default function ChatAndQueue({
               className="chat-input"
               value={draft}
               onChange={handleDraftChange}
-              placeholder={replyTo ? `Reply to ${replyTo.sender}...` : 'Write something sweet...'}
+              placeholder={replyTo ? `Reply to ${replyTo.sender}...` : 'Type a message...'}
               enterKeyHint="send"
               maxLength={500}
               aria-label="Send a chat message"

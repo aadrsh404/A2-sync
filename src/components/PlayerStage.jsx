@@ -449,8 +449,8 @@ export default function PlayerStage({
                   <div className={`avatar-pill ${partnerOnline ? 'avatar-pill--anshi' : ''}`}>Me</div>
                 </div>
 
-                <h3>Your private late-night corner</h3>
-                <p>Search any song on YouTube above or press play on a favorite below.</p>
+                <h3>Pick a song or video</h3>
+                <p>Search YouTube above or choose a track below.</p>
 
                 <div className="starter-chips">
                   {STARTER_VIBES.map((track) => (

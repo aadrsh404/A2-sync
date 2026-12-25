@@ -165,7 +165,7 @@ function getOrCreateRoom(roomId) {
           id: makeId('sys'),
           type: 'system',
           sender: 'A2Sync',
-          text: `Private room ${code} created. Built by Aadu & Anshi ✨`,
+          text: `Room ${code} created. Built by Aadu & Anshi ✨`,
           timestamp: Date.now(),
         },
       ],
