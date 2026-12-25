@@ -1597,25 +1597,14 @@ button {
 
 .lobby-bg-image {
   position: fixed;
-  inset: -3%;
+  inset: 0;
   z-index: 0;
   background-image: url('/lobby-bg.jpg');
   background-size: cover;
   background-position: 54% 48%;
   background-repeat: no-repeat;
-  transform: scale(1.04);
   filter: saturate(1.12) brightness(0.92);
   pointer-events: none;
-  animation: lobbyBgDrift 22s ease-in-out infinite alternate;
-}
-
-@keyframes lobbyBgDrift {
-  from {
-    transform: scale(1.04) translate3d(0, 0, 0);
-  }
-  to {
-    transform: scale(1.07) translate3d(-0.6%, -0.4%, 0);
-  }
 }
 
 .lobby-bg-vignette {
@@ -1643,15 +1632,17 @@ button {
   text-align: center;
 }
 
-/* Desktop: shift glass card to the right so BOTH hands & heart string shine completely clear! */
+/* Desktop: shift glass card to the right and slide artwork left so BOTH hands sit completely clear! */
 @media (min-width: 900px) {
   .modal-backdrop {
     justify-content: flex-end;
-    padding-right: clamp(48px, 7vw, 120px);
+    padding-right: clamp(48px, 6vw, 110px);
   }
 
   .lobby-bg-image {
-    background-position: 28% 48%;
+    inset: -2%;
+    background-position: 62% 48%;
+    transform: scale(1.16) translateX(-7%);
   }
 
   .lobby-bg-vignette {
@@ -1661,11 +1652,10 @@ button {
   }
 }
 
-/* Mobile: ultra-clear frosted glass + soft scrim so hands & heart show right through */
+/* Mobile: ultra-clear frosted glass + rock-solid static backdrop */
 @media (max-width: 899px) {
   .lobby-bg-image {
     background-position: 54% 48%;
-    transform: scale(1.05);
     filter: saturate(1.12) brightness(0.9);
   }
 
