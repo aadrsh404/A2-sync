@@ -4,6 +4,7 @@ import { Server } from 'socket.io';
 import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -165,7 +166,7 @@ function getOrCreateRoom(roomId) {
           id: makeId('sys'),
           type: 'system',
           sender: 'A2Sync',
-          text: `Room ${code} created. Built by Aadu & Anshi ✨`,
+          text: `Room ${code} created. ✨`,
           timestamp: Date.now(),
         },
       ],
@@ -803,6 +804,77 @@ setInterval(() => {
 }, 2000).unref();
 
 // ---------------------------------------------------------------------------
+// Discreet Admin / Private Mode Unlock (Server-Side Hash Verification)
+// ---------------------------------------------------------------------------
+const ADMIN_SALT = 'a2sync_v1_salt';
+const DEFAULT_ADMIN_HASH = '62f76d2b2c73e0f8ef1dc93c88f66caf458fb03d6f8d2fff3026369ef509027a';
+const ADMIN_TOKENS = new Set();
+const PIN_ATTEMPTS = new Map();
+
+function hashAdminPin(pin) {
+  return crypto.createHash('sha256').update(`${ADMIN_SALT}:${String(pin || '').trim()}`).digest('hex');
+}
+
+function verifyAdminPin(rawPin) {
+  const pin = String(rawPin || '').trim();
+  if (!pin) return false;
+  const expectedHex = process.env.ADMIN_PASSCODE
+    ? hashAdminPin(process.env.ADMIN_PASSCODE)
+    : DEFAULT_ADMIN_HASH;
+  const actualBuf = Buffer.from(hashAdminPin(pin), 'hex');
+  const expectedBuf = Buffer.from(expectedHex, 'hex');
+  if (actualBuf.length !== expectedBuf.length) return false;
+  return crypto.timingSafeEqual(actualBuf, expectedBuf);
+}
+
+function getAdminPayload() {
+  return {
+    ok: true,
+    brandCredit: 'Built by Aadu & Anshi',
+    profiles: ['Aadu', 'Anshi'],
+  };
+}
+
+app.post('/api/admin/unlock', (req, res) => {
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown')
+    .split(',')[0]
+    .trim();
+  const now = Date.now();
+  const rec = PIN_ATTEMPTS.get(ip) || { count: 0, resetAt: now + 60000 };
+  if (now > rec.resetAt) {
+    rec.count = 0;
+    rec.resetAt = now + 60000;
+  }
+  if (rec.count >= 12) {
+    return res.status(429).json({ ok: false, error: 'Too many attempts. Wait a minute.' });
+  }
+
+  const pin = String(req.body?.pin || '').trim();
+  if (!verifyAdminPin(pin)) {
+    rec.count += 1;
+    PIN_ATTEMPTS.set(ip, rec);
+    return res.status(401).json({ ok: false, error: 'Incorrect PIN' });
+  }
+
+  PIN_ATTEMPTS.delete(ip);
+  const token = crypto.randomBytes(24).toString('hex');
+  ADMIN_TOKENS.add(token);
+  if (ADMIN_TOKENS.size > 500) {
+    const oldest = ADMIN_TOKENS.values().next().value;
+    ADMIN_TOKENS.delete(oldest);
+  }
+  res.json({ ...getAdminPayload(), token });
+});
+
+app.get('/api/admin/verify', (req, res) => {
+  const token = String(req.query.token || '').trim();
+  if (!token || !ADMIN_TOKENS.has(token)) {
+    return res.json({ ok: false });
+  }
+  res.json(getAdminPayload());
+});
+
+// ---------------------------------------------------------------------------
 // REST API
 // ---------------------------------------------------------------------------
 app.get('/api/health', (_req, res) => {
@@ -957,7 +1029,7 @@ io.on('connection', (socket) => {
 
   socket.on('room:create', (payload = {}) => {
     const code = generateRoomCode();
-    joinRoomInternal(code, payload.name || 'Aadu');
+    joinRoomInternal(code, payload.name || 'Host');
   });
 
   socket.on('room:join', (payload = {}) => {
@@ -966,7 +1038,7 @@ io.on('connection', (socket) => {
       socket.emit('room:error', { message: 'Please enter a valid room code.' });
       return;
     }
-    joinRoomInternal(code, payload.name || 'Anshi');
+    joinRoomInternal(code, payload.name || 'Guest');
   });
 
   socket.on('room:leave', () => {

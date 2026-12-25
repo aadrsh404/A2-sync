@@ -1,15 +1,25 @@
 import React from 'react';
 import { Heart, Radio, Copy } from 'lucide-react';
 
-export default function Footer({ roomId, connected, onCopyRoom }) {
+export default function Footer({ roomId, connected, brandCredit, onCopyRoom }) {
   return (
     <footer className="app-footer">
       <div className="footer-inner">
         <div className="footer-credit">
-          <Heart size={13} className="rose" fill="currentColor" />
-          <span>Built by Aadu &amp; Anshi</span>
-          <span style={{ color: '#475569', fontWeight: 500 }}>•</span>
-          <span style={{ color: '#94a3b8', fontWeight: 600 }}>A2Sync</span>
+          {brandCredit ? (
+            <>
+              <Heart size={13} className="rose" fill="currentColor" />
+              <span>{brandCredit}</span>
+              <span style={{ color: '#475569', fontWeight: 500 }}>•</span>
+              <span style={{ color: '#94a3b8', fontWeight: 600 }}>A2Sync</span>
+            </>
+          ) : (
+            <>
+              <span style={{ color: '#f8fafc', fontWeight: 700 }}>A2Sync</span>
+              <span style={{ color: '#475569', fontWeight: 500 }}>•</span>
+              <span style={{ color: '#94a3b8', fontWeight: 500 }}>Watch &amp; Listen Together</span>
+            </>
+          )}
         </div>
 
         <div className="footer-meta">

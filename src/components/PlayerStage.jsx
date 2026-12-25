@@ -64,6 +64,7 @@ export default function PlayerStage({
   clockOffset,
   selfId,
   participants,
+  adminUnlocked,
   queueCount,
   radioMode,
   sleepEndsAt,
@@ -438,15 +439,19 @@ export default function PlayerStage({
               <div ref={hostRef} style={{ width: '100%', height: '100%' }} />
             </div>
 
-            {/* Intimate Romantic Couple Empty Stage */}
+            {/* Empty Stage */}
             {!hasTrack && (
               <div className="player-empty">
                 <div className="couple-orbit">
-                  <div className={`avatar-pill ${selfOnline ? 'avatar-pill--aadu' : ''}`}>You</div>
-                  <div className={`heart-bridge ${selfOnline && partnerOnline ? 'heart-bridge--active' : ''}`}>
-                    <Heart size={16} fill="currentColor" />
+                  <div className={`avatar-pill ${selfOnline ? 'avatar-pill--primary' : ''}`}>
+                    {adminUnlocked ? 'You' : 'Host'}
                   </div>
-                  <div className={`avatar-pill ${partnerOnline ? 'avatar-pill--anshi' : ''}`}>Me</div>
+                  <div className={`heart-bridge ${selfOnline && partnerOnline ? 'heart-bridge--active' : ''}`}>
+                    <Heart size={15} fill="currentColor" />
+                  </div>
+                  <div className={`avatar-pill ${partnerOnline ? 'avatar-pill--secondary' : ''}`}>
+                    {adminUnlocked ? 'Me' : 'Guest'}
+                  </div>
                 </div>
 
                 <h3>Pick a song or video</h3>
@@ -742,26 +747,28 @@ export default function PlayerStage({
             ))}
           </div>
 
-          <div className="moment-btn-group">
-            <button
-              type="button"
-              className="moment-pill-btn"
-              onClick={() => onMoment('hug')}
-              title="Send a warm hug"
-              aria-label="Send a warm hug"
-            >
-              <span>🤗</span>
-            </button>
-            <button
-              type="button"
-              className="moment-pill-btn moment-pill-btn--kiss"
-              onClick={() => onMoment('miss')}
-              title="Let them know you miss them"
-              aria-label="Miss you"
-            >
-              <span>💖</span>
-            </button>
-          </div>
+          {adminUnlocked && (
+            <div className="moment-btn-group">
+              <button
+                type="button"
+                className="moment-pill-btn"
+                onClick={() => onMoment('hug')}
+                title="Send a warm hug"
+                aria-label="Send a warm hug"
+              >
+                <span>🤗</span>
+              </button>
+              <button
+                type="button"
+                className="moment-pill-btn moment-pill-btn--kiss"
+                onClick={() => onMoment('miss')}
+                title="Let them know you miss them"
+                aria-label="Miss you"
+              >
+                <span>💖</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -26,6 +26,7 @@ export default function Navbar({
   roomId,
   participants,
   selfName,
+  adminState,
   vibeMode,
   onToggleVibe,
   onOpenLobby,
@@ -192,9 +193,11 @@ export default function Navbar({
     const pairText =
       uniqueNames.length >= 2
         ? `${uniqueNames[0]} & ${uniqueNames[1]}`
-        : `${selfName || 'Aadu'} & Partner`;
+        : `${selfName || 'Host'} & Partner`;
     return `Synced Live • ${pairText} Connected`;
   })();
+
+  const brandCredit = adminState?.unlocked ? adminState?.brandCredit || '' : '';
 
   return (
     <header className="navbar">
@@ -207,8 +210,14 @@ export default function Navbar({
           <div className="brand-meta">
             <span className="brand-name">A2Sync</span>
             <span className="credit-pill credit-pill--subtle">
-              <Heart size={9} className="heart-icon" fill="currentColor" />
-              Built by Aadu &amp; Anshi
+              {brandCredit ? (
+                <>
+                  <Heart size={9} className="heart-icon" fill="currentColor" />
+                  {brandCredit}
+                </>
+              ) : (
+                'Watch & Listen Together'
+              )}
             </span>
           </div>
         </div>

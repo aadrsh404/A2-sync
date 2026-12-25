@@ -20,8 +20,8 @@ export function updateMediaSessionMetadata({ title, author, thumbnail, isPlaying
     if (typeof window.MediaMetadata === 'function') {
       navigator.mediaSession.metadata = new window.MediaMetadata({
         title: title || 'A2Sync Live Room',
-        artist: author ? `${author} • A2Sync` : 'Aadu & Anshi',
-        album: 'A2Sync — Built by Aadu & Anshi',
+        artist: author ? `${author} • A2Sync` : 'A2Sync',
+        album: 'A2Sync — Watch & Listen Together',
         artwork,
       });
     }

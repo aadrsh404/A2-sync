@@ -31,6 +31,7 @@ export default function ChatAndQueue({
   liveTime,
   liveDuration,
   typingUsers,
+  adminProfiles,
   onSendMessage,
   onReactToMessage,
   onTypingChange,
@@ -347,7 +348,8 @@ export default function ChatAndQueue({
                 );
               }
               const isSelf = msg.senderId === selfId;
-              const isAnshi = msg.sender?.toLowerCase() === 'anshi';
+              const secondProfile = String(adminProfiles?.[1] || '').toLowerCase();
+              const isSecondary = Boolean(secondProfile) && msg.sender?.toLowerCase() === secondProfile;
               const reactionEntries = Object.entries(msg.reactions || {}).filter(
                 ([, names]) => Array.isArray(names) && names.length > 0
               );
@@ -355,7 +357,7 @@ export default function ChatAndQueue({
               return (
                 <div
                   className={`chat-row ${isSelf ? 'chat-row--self' : ''} ${
-                    isAnshi ? 'chat-row--anshi' : 'chat-row--aadu'
+                    isSecondary ? 'chat-row--secondary' : 'chat-row--primary'
                   }`}
                   key={msg.id}
                 >

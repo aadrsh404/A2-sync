@@ -40,7 +40,12 @@ export default function App() {
   const [connected, setConnected] = useState(false);
   const [clockOffset, setClockOffset] = useState(0);
   const [roomId, setRoomId] = useState('');
-  const [self, setSelf] = useState({ id: '', name: 'Aadu' });
+  const [self, setSelf] = useState({ id: '', name: '' });
+  const [adminState, setAdminState] = useState({
+    unlocked: false,
+    brandCredit: '',
+    profiles: [],
+  });
   const [participants, setParticipants] = useState([]);
   const [typingMap, setTypingMap] = useState({});
   const [playback, setPlayback] = useState({
@@ -68,12 +73,74 @@ export default function App() {
   const [toast, setToast] = useState('');
   const toastTimerRef = useRef(null);
   const hapticLabelRef = useRef(null);
-  const lastRoomRef = useRef({ roomId: '', name: 'Aadu' });
+  const lastRoomRef = useRef({ roomId: '', name: '' });
 
   useEffect(() => {
     registerHapticLabel(hapticLabelRef.current);
     return () => registerHapticLabel(null);
   }, []);
+
+  // Silently restore unlocked private mode if token is still valid on server
+  useEffect(() => {
+    try {
+      const savedToken = localStorage.getItem('a2sync_admin_token');
+      if (!savedToken) return;
+      fetch(`/api/admin/verify?token=${encodeURIComponent(savedToken)}`)
+        .then((r) => r.json())
+        .then((data) => {
+          if (data?.ok) {
+            setAdminState({
+              unlocked: true,
+              brandCredit: data.brandCredit || '',
+              profiles: Array.isArray(data.profiles) ? data.profiles : [],
+            });
+          } else {
+            localStorage.removeItem('a2sync_admin_token');
+          }
+        })
+        .catch(() => {});
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  async function handleAdminUnlock(pin) {
+    try {
+      const res = await fetch('/api/admin/unlock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        return { ok: false, error: data?.error || 'Incorrect PIN' };
+      }
+      setAdminState({
+        unlocked: true,
+        brandCredit: data.brandCredit || '',
+        profiles: Array.isArray(data.profiles) ? data.profiles : [],
+      });
+      try {
+        if (data.token) localStorage.setItem('a2sync_admin_token', data.token);
+      } catch {
+        // Ignore
+      }
+      showToast('Unlocked');
+      return { ok: true, profiles: data.profiles || [] };
+    } catch {
+      return { ok: false, error: 'Network error' };
+    }
+  }
+
+  function handleAdminLock() {
+    setAdminState({ unlocked: false, brandCredit: '', profiles: [] });
+    try {
+      localStorage.removeItem('a2sync_admin_token');
+    } catch {
+      // Ignore
+    }
+    showToast('Locked');
+  }
 
   function showToast(text) {
     setToast(text);
@@ -382,6 +449,7 @@ export default function App() {
         roomId={roomId}
         participants={participants}
         selfName={self.name}
+        adminState={adminState}
         vibeMode={vibeMode}
         onToggleVibe={() => setVibeMode((v) => !v)}
         onOpenLobby={() => setLobbyOpen(true)}
@@ -396,6 +464,7 @@ export default function App() {
           clockOffset={clockOffset}
           selfId={self.id}
           participants={participants}
+          adminUnlocked={adminState.unlocked}
           queueCount={queue.length}
           radioMode={radioMode}
           sleepEndsAt={sleepEndsAt}
@@ -428,6 +497,7 @@ export default function App() {
           liveTime={liveTime}
           liveDuration={liveDuration}
           typingUsers={typingUsers}
+          adminProfiles={adminState.profiles}
           onSendMessage={handleSendMessage}
           onReactToMessage={handleReactToMessage}
           onTypingChange={handleTypingChange}
@@ -438,13 +508,21 @@ export default function App() {
         />
       </main>
 
-      <Footer roomId={roomId} connected={connected} onCopyRoom={handleCopyRoomLink} />
+      <Footer
+        roomId={roomId}
+        connected={connected}
+        brandCredit={adminState.unlocked ? adminState.brandCredit : ''}
+        onCopyRoom={handleCopyRoomLink}
+      />
 
       <LobbyModal
         isOpen={lobbyOpen}
         roomId={roomId}
         initialRoomCode={urlRoom}
         selfName={self.name}
+        adminState={adminState}
+        onAdminUnlock={handleAdminUnlock}
+        onAdminLock={handleAdminLock}
         onClose={() => setLobbyOpen(false)}
         onCreateRoom={handleCreateRoom}
         onJoinRoom={handleJoinRoom}

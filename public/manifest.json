@@ -1,7 +1,7 @@
 {
-  "name": "A2Sync — Aadu & Anshi",
+  "name": "A2Sync",
   "short_name": "A2Sync",
-  "description": "Real-time YouTube Watch Party & Together Music Listening built by Aadu & Anshi.",
+  "description": "Real-time YouTube Watch Party & Together Music Listening.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
