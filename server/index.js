@@ -851,12 +851,63 @@ function parseLrc(lrcText) {
 }
 
 const VARIANT_KEYWORDS = ['remix', 'slowed', 'reverb', 'lofi', 'lo-fi', 'cover', 'karaoke', 'instrumental', 'acoustic', 'unplugged', 'reprise', 'mashup', 'live', 'dj', 'sped up'];
+const STOP_WORDS = new Set(['the', 'and', 'for', 'with', 'from', 'song', 'new', 'full', 'hindi', 'punjabi', 'english', 'bollywood', 'latest', 'best', 'top', 'hits', 'love', 'sad', 'romantic', 'version', 'part', 'feat', 'ft']);
+
+function tokenizeMeaningful(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !STOP_WORDS.has(w));
+}
+
+function titlesMatchStrictly(rawQueryTitle, candTrackName) {
+  const qNorm = String(rawQueryTitle || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const cNorm = String(candTrackName || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!qNorm || !cNorm) return false;
+  if (qNorm === cNorm) return true;
+  if (cNorm.length >= 4 && qNorm.includes(cNorm)) return true;
+  if (qNorm.length >= 4 && cNorm.includes(qNorm)) return true;
+
+  const qTokens = tokenizeMeaningful(qNorm);
+  const cTokens = new Set(tokenizeMeaningful(cNorm));
+  if (qTokens.length === 0 || cTokens.size === 0) return false;
+
+  const overlap = qTokens.filter((t) => cTokens.has(t)).length;
+  const ratio = overlap / Math.min(qTokens.length, cTokens.size);
+  // Require meaningful overlap so unrelated songs sharing one generic word are rejected
+  if (Math.min(qTokens.length, cTokens.size) === 1) {
+    return overlap === 1 && cTokens.size <= 3;
+  }
+  return overlap >= 2 && ratio >= 0.6;
+}
 
 function scoreLrclibCandidate(item, cleanTitle, cleanAuthor, rawTitleLower, targetDuration) {
   if (!item) return -9999;
   const hasSynced = Boolean(item.syncedLyrics && item.syncedLyrics.trim().length > 20);
   const hasPlain = Boolean(item.plainLyrics && item.plainLyrics.trim().length > 20);
   if (!hasSynced && !hasPlain) return -9999;
+
+  // Hard reject if track title does not genuinely match the playing video
+  if (!titlesMatchStrictly(cleanTitle, item.trackName)) {
+    return -9999;
+  }
+
+  // Hard reject huge duration mismatches (wrong version/edit/completely different track)
+  const itemDur = Number(item.duration || 0);
+  if (Number.isFinite(targetDuration) && targetDuration > 15 && itemDur > 15) {
+    if (Math.abs(itemDur - targetDuration) > 18) {
+      return -9999;
+    }
+  }
 
   let score = hasSynced ? 200 : 20;
   const tName = String(item.trackName || '').toLowerCase().trim();
@@ -880,7 +931,6 @@ function scoreLrclibCandidate(item, cleanTitle, cleanAuthor, rawTitleLower, targ
   }
 
   // Duration closeness is HUGE for Apple-Music-exact sync!
-  const itemDur = Number(item.duration || 0);
   if (Number.isFinite(targetDuration) && targetDuration > 15 && itemDur > 15) {
     const diff = Math.abs(itemDur - targetDuration);
     if (diff <= 1.5) score += 160;
@@ -956,13 +1006,19 @@ async function fetchLyricsFromLrclib(rawTitle, rawAuthor, targetDuration = 0) {
     return { found: false, lines: [], plainLyrics: '', synced: false, durationDiff: null };
   }
 
-  allMatches.sort(
-    (a, b) =>
-      scoreLrclibCandidate(b, title, author, rawTitleLower, targetDuration) -
-      scoreLrclibCandidate(a, title, author, rawTitleLower, targetDuration)
-  );
+  const scored = allMatches
+    .map((item) => ({
+      item,
+      score: scoreLrclibCandidate(item, title, author, rawTitleLower, targetDuration),
+    }))
+    .filter((x) => x.score >= 50)
+    .sort((a, b) => b.score - a.score);
 
-  const best = allMatches[0];
+  if (scored.length === 0) {
+    return { found: false, lines: [], plainLyrics: '', synced: false, durationDiff: null };
+  }
+
+  const best = scored[0].item;
   const parsedLines = parseLrc(best.syncedLyrics);
   const durationDiff =
     targetDuration > 15 && Number(best.duration) > 15
