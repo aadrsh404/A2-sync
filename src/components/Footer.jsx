@@ -15,9 +15,9 @@ export default function Footer({ roomId, connected, brandCredit, onCopyRoom }) {
             </>
           ) : (
             <>
-              <span style={{ color: '#f8fafc', fontWeight: 700 }}>A2Sync</span>
+              <span style={{ color: '#f8fafc', fontWeight: 700 }}>Built by Aadu</span>
               <span style={{ color: '#475569', fontWeight: 500 }}>•</span>
-              <span style={{ color: '#94a3b8', fontWeight: 500 }}>Watch &amp; Listen Together</span>
+              <span style={{ color: '#94a3b8', fontWeight: 500 }}>A2Sync</span>
             </>
           )}
         </div>

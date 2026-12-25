@@ -205,12 +205,16 @@ export default function LobbyModal({
           A2Sync
         </h1>
 
-        {brandCredit && (
-          <div className="lobby-credit">
-            <Heart size={10} color="#fb7185" fill="#fb7185" />
-            <span>{brandCredit}</span>
-          </div>
-        )}
+        <div className="lobby-credit">
+          {brandCredit ? (
+            <>
+              <Heart size={10} color="#fb7185" fill="#fb7185" />
+              <span>{brandCredit}</span>
+            </>
+          ) : (
+            <span>Built by Aadu</span>
+          )}
+        </div>
 
         <p className="lobby-subtitle">
           Watch videos and listen to music together in real time.

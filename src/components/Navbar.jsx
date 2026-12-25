@@ -236,7 +236,7 @@ export default function Navbar({
                   {brandCredit}
                 </>
               ) : (
-                'Watch & Listen Together'
+                'Built by Aadu'
               )}
             </span>
           </div>
