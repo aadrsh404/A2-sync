@@ -72,14 +72,9 @@ export default function ChatAndQueue({
     }, 950);
   }
 
-  function fireHeart(pulseMs = 18) {
+  function fireHeart() {
     onReaction?.('❤️');
     spawnMiniHeart();
-    try {
-      navigator.vibrate?.(pulseMs);
-    } catch {
-      // Unsupported on iOS Safari — visual vibration still plays
-    }
   }
 
   function startHoldHeart(e) {
@@ -88,10 +83,10 @@ export default function ChatAndQueue({
     if (isHoldingRef.current) return;
     isHoldingRef.current = true;
     setHoldingHeart(true);
-    fireHeart(28);
+    fireHeart();
     holdIntervalRef.current = setInterval(() => {
       if (!isHoldingRef.current) return;
-      fireHeart(16);
+      fireHeart();
     }, 190);
   }
 

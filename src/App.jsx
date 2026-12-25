@@ -6,6 +6,7 @@ import ChatAndQueue from './components/ChatAndQueue.jsx';
 import Footer from './components/Footer.jsx';
 import Snowfall from './components/Snowfall.jsx';
 import { createSyncSocket } from './lib/socket.js';
+import { registerHapticLabel, triggerHaptic } from './lib/haptics.js';
 
 function getRoomFromUrl() {
   try {
@@ -65,7 +66,13 @@ export default function App() {
   const [lobbyOpen, setLobbyOpen] = useState(true);
   const [toast, setToast] = useState('');
   const toastTimerRef = useRef(null);
+  const hapticLabelRef = useRef(null);
   const lastRoomRef = useRef({ roomId: '', name: 'Aadu' });
+
+  useEffect(() => {
+    registerHapticLabel(hapticLabelRef.current);
+    return () => registerHapticLabel(null);
+  }, []);
 
   function showToast(text) {
     setToast(text);
@@ -332,6 +339,7 @@ export default function App() {
       showToast('Join a room first to react live');
       return;
     }
+    triggerHaptic(20);
     socketRef.current?.emit('reaction:send', { roomId, emoji });
   }
 
@@ -340,6 +348,7 @@ export default function App() {
       showToast('Join a room first to send a moment');
       return;
     }
+    triggerHaptic(32);
     socketRef.current?.emit('moment:send', { roomId, type });
   }
 
@@ -434,6 +443,30 @@ export default function App() {
       />
 
       {toast && <div className="toast">{toast}</div>}
+
+      {/* Hidden native switch input for iOS 17.4+/18+ Taptic Engine click feedback */}
+      <label
+        ref={hapticLabelRef}
+        htmlFor="a2sync-haptic-switch"
+        aria-hidden="true"
+        style={{
+          position: 'fixed',
+          top: -9999,
+          left: -9999,
+          opacity: 0,
+          pointerEvents: 'none',
+          width: 1,
+          height: 1,
+          overflow: 'hidden',
+        }}
+      >
+        <input
+          id="a2sync-haptic-switch"
+          type="checkbox"
+          switch=""
+          tabIndex={-1}
+        />
+      </label>
     </div>
   );
 }
