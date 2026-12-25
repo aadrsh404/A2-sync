@@ -3783,6 +3783,122 @@ body,
   pointer-events: none;
 }
 
+/* Subtle Twinkling Stars & Shooting Stars Inside Top Navbar */
+.navbar-stars-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.navbar-top,
+.mobile-partner-strip {
+  position: relative;
+  z-index: 2;
+}
+
+.navbar-search-row {
+  position: relative;
+  z-index: 6;
+}
+
+.nav-star {
+  position: absolute;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 6px 1px rgba(255, 255, 255, 0.72);
+  opacity: 0.3;
+  animation-name: navTwinkle;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.nav-star--sky {
+  background: #e0f2fe;
+  box-shadow: 0 0 7px 1.5px rgba(56, 189, 248, 0.75);
+}
+
+.nav-star--rose {
+  background: #ffe4e6;
+  box-shadow: 0 0 7px 1.5px rgba(251, 113, 133, 0.72);
+}
+
+@keyframes navTwinkle {
+  0%,
+  100% {
+    opacity: 0.22;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 0.98;
+    transform: scale(1.28);
+  }
+}
+
+.nav-shooting-star {
+  position: absolute;
+  width: 2.5px;
+  height: 2.5px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 7px 2px rgba(255, 255, 255, 0.85), 0 0 14px 3px rgba(186, 230, 253, 0.5);
+  opacity: 0;
+  transform: rotate(16deg) translate3d(0, 0, 0);
+  animation-name: navShoot;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.nav-shooting-star::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  width: var(--nav-tail, 74px);
+  height: 1.3px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, rgba(186, 230, 253, 0.45) 55%, rgba(255, 255, 255, 0.95));
+}
+
+.nav-shooting-star--rose {
+  box-shadow: 0 0 7px 2px rgba(255, 241, 242, 0.9), 0 0 14px 3px rgba(251, 113, 133, 0.5);
+}
+
+.nav-shooting-star--rose::after {
+  background: linear-gradient(90deg, transparent, rgba(251, 113, 133, 0.45) 55%, rgba(255, 241, 242, 0.95));
+}
+
+@keyframes navShoot {
+  0% {
+    opacity: 0;
+    transform: rotate(16deg) translate3d(-90px, 0, 0) scaleX(0.6);
+  }
+  3% {
+    opacity: 0.95;
+    transform: rotate(16deg) translate3d(0, 0, 0) scaleX(1);
+  }
+  12% {
+    opacity: 0.82;
+    transform: rotate(16deg) translate3d(190px, 0, 0) scaleX(1.05);
+  }
+  16% {
+    opacity: 0;
+    transform: rotate(16deg) translate3d(250px, 0, 0) scaleX(0.5);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(16deg) translate3d(250px, 0, 0) scaleX(0.5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navbar-stars-layer {
+    display: none;
+  }
+}
+
 @keyframes toastIn {
   from { opacity: 0; transform: translate(-50%, 10px); }
   to { opacity: 1; transform: translate(-50%, 0); }

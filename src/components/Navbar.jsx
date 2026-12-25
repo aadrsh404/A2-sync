@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { extractYouTubeId } from '../lib/youtube';
 import { resolveMovieInput } from '../lib/mediaSource';
+import NavbarStars from './NavbarStars.jsx';
 
 const MOOD_CHIPS = [
   'Arijit Singh romantic songs',
@@ -221,6 +222,7 @@ export default function Navbar({
 
   return (
     <header className="navbar">
+      <NavbarStars />
       <div className="navbar-top">
         {/* Clean Brand Identity */}
         <div className="brand-group">
