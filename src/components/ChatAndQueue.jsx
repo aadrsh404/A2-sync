@@ -33,6 +33,7 @@ export default function ChatAndQueue({
   onSendMessage,
   onReactToMessage,
   onTypingChange,
+  onReaction,
   onPlayQueueItem,
   onRemoveQueueItem,
   onSeekToTime,
@@ -41,6 +42,8 @@ export default function ChatAndQueue({
   const [draft, setDraft] = useState('');
   const [replyTo, setReplyTo] = useState(null);
   const [pickerMsgId, setPickerMsgId] = useState(null);
+  const [holdingHeart, setHoldingHeart] = useState(false);
+  const [miniHearts, setMiniHearts] = useState([]);
 
   const [lyricsState, setLyricsState] = useState({
     videoId: null,
@@ -57,6 +60,55 @@ export default function ChatAndQueue({
   const activeLyricRef = useRef(null);
   const inputRef = useRef(null);
   const typingTimerRef = useRef(null);
+  const holdIntervalRef = useRef(null);
+  const isHoldingRef = useRef(false);
+
+  function spawnMiniHeart() {
+    const id = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const drift = (Math.random() - 0.5) * 38;
+    setMiniHearts((prev) => [...prev.slice(-14), { id, drift }]);
+    setTimeout(() => {
+      setMiniHearts((prev) => prev.filter((h) => h.id !== id));
+    }, 950);
+  }
+
+  function fireHeart(pulseMs = 18) {
+    onReaction?.('❤️');
+    spawnMiniHeart();
+    try {
+      navigator.vibrate?.(pulseMs);
+    } catch {
+      // Unsupported on iOS Safari — visual vibration still plays
+    }
+  }
+
+  function startHoldHeart(e) {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();
+    if (isHoldingRef.current) return;
+    isHoldingRef.current = true;
+    setHoldingHeart(true);
+    fireHeart(28);
+    holdIntervalRef.current = setInterval(() => {
+      if (!isHoldingRef.current) return;
+      fireHeart(16);
+    }, 190);
+  }
+
+  function stopHoldHeart() {
+    isHoldingRef.current = false;
+    setHoldingHeart(false);
+    if (holdIntervalRef.current) {
+      clearInterval(holdIntervalRef.current);
+      holdIntervalRef.current = null;
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      if (holdIntervalRef.current) clearInterval(holdIntervalRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (tab === 'chat') {
@@ -369,6 +421,32 @@ export default function ChatAndQueue({
               maxLength={500}
               aria-label="Send a chat message"
             />
+            <div className="hold-heart-wrap">
+              <div className="mini-hearts-layer" aria-hidden="true">
+                {miniHearts.map((h) => (
+                  <span
+                    key={h.id}
+                    className="mini-heart"
+                    style={{ '--mini-drift': `${h.drift}px` }}
+                  >
+                    ❤️
+                  </span>
+                ))}
+              </div>
+              <button
+                type="button"
+                className={`hold-heart-btn ${holdingHeart ? 'hold-heart-btn--active' : ''}`}
+                onPointerDown={startHoldHeart}
+                onPointerUp={stopHoldHeart}
+                onPointerLeave={stopHoldHeart}
+                onPointerCancel={stopHoldHeart}
+                onContextMenu={(e) => e.preventDefault()}
+                title="Hold to send a stream of hearts"
+                aria-label="Press and hold to send hearts"
+              >
+                <Heart size={18} fill="currentColor" />
+              </button>
+            </div>
             <button type="submit" className="chat-send-btn" aria-label="Send message">
               <Send size={16} />
             </button>

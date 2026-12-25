@@ -180,7 +180,7 @@ export default function App() {
     });
 
     socket.on('reaction:burst', (rx) => {
-      setReactions((prev) => [...prev.slice(-24), rx]);
+      setReactions((prev) => [...prev.slice(-44), rx]);
       setTimeout(() => {
         setReactions((prev) => prev.filter((item) => item.id !== rx.id));
       }, (rx.duration || 2400) + 150);
@@ -413,6 +413,7 @@ export default function App() {
           onSendMessage={handleSendMessage}
           onReactToMessage={handleReactToMessage}
           onTypingChange={handleTypingChange}
+          onReaction={handleReaction}
           onPlayQueueItem={handlePlayQueueItem}
           onRemoveQueueItem={handleRemoveQueueItem}
           onSeekToTime={handleSeekEmit}
