@@ -3008,6 +3008,150 @@ button {
   }
 }
 
+/* ==========================================================================
+   Global Zero-Scroll App Shell (Desktop, Tablet & iPhone)
+   Fits cleanly inside 100dvh; only Chat / Queue / Lyrics scroll internally.
+   ========================================================================== */
+html,
+body,
+#root {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+
+.app-shell {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.navbar,
+.app-footer {
+  flex-shrink: 0;
+}
+
+.app-footer {
+  margin-top: 0;
+}
+
+@media (min-width: 680px) {
+  .navbar {
+    padding: 9px 18px 8px;
+  }
+
+  .navbar-search-row {
+    margin: 8px auto 0;
+  }
+
+  .search-box {
+    height: 40px;
+  }
+
+  .main-workspace {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .side-panel {
+    min-height: 0;
+    height: 100%;
+    max-height: none;
+    overflow: hidden;
+  }
+
+  .chat-messages,
+  .queue-list {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+  }
+
+  .lyrics-panel {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    overflow: hidden;
+  }
+
+  .lyrics-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .app-footer {
+    padding: 8px 18px;
+  }
+}
+
+@media (min-width: 680px) and (max-width: 1023px) {
+  .main-workspace {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px 16px;
+    align-items: stretch;
+  }
+
+  .player-column {
+    position: static;
+    flex-shrink: 0;
+    padding: 0;
+    background: transparent;
+  }
+
+  .player-viewport {
+    max-height: 36dvh;
+    margin: 0 auto;
+  }
+
+  .side-panel {
+    flex: 1;
+  }
+}
+
+@media (min-width: 1024px) {
+  .main-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.62fr) minmax(350px, 0.92fr);
+    gap: 20px;
+    padding: 14px 22px;
+    align-items: stretch;
+  }
+
+  .player-column {
+    position: static;
+    top: auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0;
+    background: transparent;
+    overflow: visible;
+  }
+
+  .player-viewport {
+    max-height: calc(100dvh - 300px);
+    min-height: 240px;
+  }
+
+  .side-panel {
+    height: 100%;
+    min-height: 0;
+    max-height: none;
+  }
+
+  .under-player-bar {
+    flex-shrink: 0;
+  }
+}
+
 @keyframes toastIn {
   from { opacity: 0; transform: translate(-50%, 10px); }
   to { opacity: 1; transform: translate(-50%, 0); }
