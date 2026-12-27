@@ -35,11 +35,13 @@ function updateUrlWithRoom(code) {
 
 export default function App() {
   const socketRef = useRef(null);
+  const roomIdRef = useRef('');
   const urlRoom = useMemo(() => getRoomFromUrl(), []);
 
   const [connected, setConnected] = useState(false);
   const [clockOffset, setClockOffset] = useState(0);
   const [roomId, setRoomId] = useState('');
+  roomIdRef.current = roomId;
   const [self, setSelf] = useState({ id: '', name: '' });
   const [adminState, setAdminState] = useState({
     unlocked: false,
@@ -247,6 +249,11 @@ export default function App() {
 
     socket.on('player:state', ({ playback: nextPlayback, forceSeek, reason, actorId }) => {
       if (!nextPlayback) return;
+      if (reason === 'auto-next' || reason === 'radio-next') {
+        showToast(
+          `${reason === 'radio-next' ? 'Radio' : 'Up next'}: ${String(nextPlayback.title || '').slice(0, 34)}`
+        );
+      }
       setPlayback((prev) => {
         if (prev.videoId !== nextPlayback.videoId) {
           setLiveDuration(0);
@@ -351,39 +358,43 @@ export default function App() {
   }
 
   function handlePlayEmit(currentTime) {
-    if (!roomId) return;
+    const rid = roomIdRef.current;
+    if (!rid) return;
     setPlayback((prev) => ({
       ...prev,
       isPlaying: true,
       currentTime,
       serverTime: Date.now() + clockOffset,
     }));
-    socketRef.current?.emit('player:play', { roomId, currentTime });
+    socketRef.current?.emit('player:play', { roomId: rid, currentTime });
   }
 
   function handlePauseEmit(currentTime) {
-    if (!roomId) return;
+    const rid = roomIdRef.current;
+    if (!rid) return;
     setPlayback((prev) => ({
       ...prev,
       isPlaying: false,
       currentTime,
       serverTime: Date.now() + clockOffset,
     }));
-    socketRef.current?.emit('player:pause', { roomId, currentTime });
+    socketRef.current?.emit('player:pause', { roomId: rid, currentTime });
   }
 
   function handleSeekEmit(currentTime) {
-    if (!roomId) return;
+    const rid = roomIdRef.current;
+    if (!rid) return;
     socketRef.current?.emit('player:seek', {
-      roomId,
+      roomId: rid,
       currentTime,
       isPlaying: Boolean(playback.isPlaying),
     });
   }
 
   function handleEndedEmit(videoId) {
-    if (!roomId) return;
-    socketRef.current?.emit('player:ended', { roomId, videoId });
+    const rid = roomIdRef.current;
+    if (!rid) return;
+    socketRef.current?.emit('player:ended', { roomId: rid, videoId });
   }
 
   function handleNextEmit() {

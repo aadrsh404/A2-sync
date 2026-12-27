@@ -98,8 +98,11 @@ export default function PlayerStage({
   const currentVideoIdRef = useRef(null);
   const playbackRef = useRef(playback);
   const clockOffsetRef = useRef(clockOffset);
+  const callbacksRef = useRef({ onPlayEmit, onPauseEmit, onEndedEmit });
   const unlockTimerRef = useRef(null);
   const sleepMenuRef = useRef(null);
+
+  callbacksRef.current = { onPlayEmit, onPauseEmit, onEndedEmit };
 
   const [playerReady, setPlayerReady] = useState(false);
   const [needsUnlock, setNeedsUnlock] = useState(false);
@@ -267,16 +270,17 @@ export default function PlayerStage({
                 setLocalPlaying(true);
                 if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
                 if (!suppressEmitRef.current && !playbackRef.current?.isPlaying) {
-                  onPlayEmit(Number(event.target.getCurrentTime?.() || 0));
+                  callbacksRef.current.onPlayEmit?.(Number(event.target.getCurrentTime?.() || 0));
                 }
               } else if (event.data === YTState.PAUSED) {
                 setLocalPlaying(false);
                 if (!suppressEmitRef.current && playbackRef.current?.isPlaying) {
-                  onPauseEmit(Number(event.target.getCurrentTime?.() || 0));
+                  callbacksRef.current.onPauseEmit?.(Number(event.target.getCurrentTime?.() || 0));
                 }
               } else if (event.data === YTState.ENDED) {
                 setLocalPlaying(false);
-                if (currentVideoIdRef.current) onEndedEmit(currentVideoIdRef.current);
+                const endedId = currentVideoIdRef.current || playbackRef.current?.videoId;
+                if (endedId) callbacksRef.current.onEndedEmit?.(endedId);
               }
             },
             onError: () => setNeedsUnlock(false),

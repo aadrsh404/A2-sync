@@ -1645,7 +1645,9 @@ io.on('connection', (socket) => {
       const next = room.queue.shift();
       recordHistory(room, next.videoId);
       room.playback = {
+        sourceType: next.sourceType || 'youtube',
         videoId: next.videoId,
+        mediaUrl: next.mediaUrl || '',
         title: next.title,
         author: next.author,
         thumbnail: next.thumbnail,
@@ -1859,7 +1861,9 @@ io.on('connection', (socket) => {
 
     recordHistory(room, next.videoId);
     room.playback = {
+      sourceType: next.sourceType || 'youtube',
       videoId: next.videoId,
+      mediaUrl: next.mediaUrl || '',
       title: next.title,
       author: next.author,
       thumbnail: next.thumbnail,
