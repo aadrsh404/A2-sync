@@ -22,12 +22,12 @@ import {
 
 const STARTER_VIBES = [
   {
-    videoId: 'cNGjD0VG4R8',
+    videoId: 'Umqb9KENgmk',
     label: 'Tum Hi Ho',
     title: 'Arijit Singh - Tum Hi Ho (Aashiqui 2)',
     author: 'T-Series',
-    duration: '4:22',
-    thumbnail: 'https://i.ytimg.com/vi/cNGjD0VG4R8/hqdefault.jpg',
+    duration: '4:28',
+    thumbnail: 'https://i.ytimg.com/vi/Umqb9KENgmk/hqdefault.jpg',
   },
   {
     videoId: '2Vv-BfVoq4g',
@@ -46,12 +46,12 @@ const STARTER_VIBES = [
     thumbnail: 'https://i.ytimg.com/vi/450p7goxZqg/hqdefault.jpg',
   },
   {
-    videoId: 'jfKfPfyJRdk',
+    videoId: '4xDzrJKXOOY',
     label: 'Late Night Lofi',
-    title: 'lofi hip hop radio — beats to relax/study to',
+    title: 'synthwave radio — beats to chill/game to',
     author: 'Lofi Girl',
     duration: 'Live',
-    thumbnail: 'https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg',
+    thumbnail: 'https://i.ytimg.com/vi/4xDzrJKXOOY/hqdefault.jpg',
   },
 ];
 

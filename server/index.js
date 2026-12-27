@@ -319,11 +319,11 @@ const CURATED_FALLBACK_TRACKS = [
     thumbnail: 'https://i.ytimg.com/vi/450p7goxZqg/hqdefault.jpg',
   },
   {
-    videoId: 'cNGjD0VG4R8',
+    videoId: 'Umqb9KENgmk',
     title: 'Arijit Singh - Tum Hi Ho (Aashiqui 2)',
     author: 'T-Series',
-    duration: '4:22',
-    thumbnail: 'https://i.ytimg.com/vi/cNGjD0VG4R8/hqdefault.jpg',
+    duration: '4:28',
+    thumbnail: 'https://i.ytimg.com/vi/Umqb9KENgmk/hqdefault.jpg',
   },
 ];
 
