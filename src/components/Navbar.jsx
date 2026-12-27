@@ -303,7 +303,7 @@ export default function Navbar({
               value={query}
               onChange={handleInputChange}
               onFocus={() => setOpen(true)}
-              placeholder="Search any song on YouTube or paste a link..."
+              placeholder="Search YouTube or paste link..."
               aria-label="Search YouTube song or paste URL"
             />
             {loading && <Loader2 size={15} className="spin" color="#38bdf8" style={{ flexShrink: 0 }} />}

@@ -3,7 +3,6 @@ import {
   Play,
   Pause,
   SkipForward,
-  Volume2,
   Disc3,
   Headphones,
   RefreshCw,
@@ -100,12 +99,12 @@ export default function PlayerStage({
   const clockOffsetRef = useRef(clockOffset);
   const callbacksRef = useRef({ onPlayEmit, onPauseEmit, onEndedEmit });
   const unlockTimerRef = useRef(null);
+  const autoPlayRetryRef = useRef(null);
   const sleepMenuRef = useRef(null);
 
   callbacksRef.current = { onPlayEmit, onPauseEmit, onEndedEmit };
 
   const [playerReady, setPlayerReady] = useState(false);
-  const [needsUnlock, setNeedsUnlock] = useState(false);
   const [localTime, setLocalTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -115,6 +114,51 @@ export default function PlayerStage({
 
   playbackRef.current = playback;
   clockOffsetRef.current = clockOffset;
+
+  function clearAutoPlayRetries() {
+    if (unlockTimerRef.current) {
+      clearTimeout(unlockTimerRef.current);
+      unlockTimerRef.current = null;
+    }
+    if (autoPlayRetryRef.current) {
+      clearInterval(autoPlayRetryRef.current);
+      autoPlayRetryRef.current = null;
+    }
+  }
+
+  /**
+   * Reliably kicks YouTube into playing after loadVideoById / CUED on iOS Safari & Brave
+   * (where a single playVideo() call can be dropped before the iframe finishes cueing).
+   */
+  function ensureYouTubePlaying() {
+    clearAutoPlayRetries();
+    const kick = () => {
+      const player = playerRef.current;
+      if (!player || !readyRef.current || !playbackRef.current?.isPlaying) return false;
+      if (playbackRef.current.sourceType && playbackRef.current.sourceType !== 'youtube') return false;
+      try {
+        const state = player.getPlayerState?.();
+        // 1 = PLAYING, 3 = BUFFERING -> already running!
+        if (state === 1 || state === 3) {
+          clearAutoPlayRetries();
+          return true;
+        }
+        player.playVideo?.();
+      } catch {
+        // Ignore transient iframe busy errors
+      }
+      return false;
+    };
+
+    kick();
+    let tries = 0;
+    autoPlayRetryRef.current = setInterval(() => {
+      tries += 1;
+      if (kick() || tries >= 8) {
+        clearAutoPlayRetries();
+      }
+    }, 450);
+  }
 
   useEffect(() => {
     function handleOutside(e) {
@@ -207,27 +251,9 @@ export default function PlayerStage({
     }
 
     if (pb.isPlaying) {
-      try {
-        player.playVideo();
-      } catch {
-        // Ignore
-      }
-      if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
-      unlockTimerRef.current = setTimeout(() => {
-        try {
-          const state = player.getPlayerState?.();
-          if (state !== 1 && state !== 3 && playbackRef.current?.isPlaying) {
-            setNeedsUnlock(true);
-          } else {
-            setNeedsUnlock(false);
-          }
-        } catch {
-          if (playbackRef.current?.isPlaying) setNeedsUnlock(true);
-        }
-      }, 1400);
+      ensureYouTubePlaying();
     } else {
-      if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
-      setNeedsUnlock(false);
+      clearAutoPlayRetries();
       try {
         player.pauseVideo();
       } catch {
@@ -264,13 +290,28 @@ export default function PlayerStage({
               }
             },
             onStateChange: (event) => {
-              const YTState = window.YT?.PlayerState || { ENDED: 0, PLAYING: 1, PAUSED: 2 };
+              const YTState = window.YT?.PlayerState || {
+                UNSTARTED: -1,
+                ENDED: 0,
+                PLAYING: 1,
+                PAUSED: 2,
+                BUFFERING: 3,
+                CUED: 5,
+              };
               if (event.data === YTState.PLAYING) {
-                setNeedsUnlock(false);
                 setLocalPlaying(true);
-                if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
+                clearAutoPlayRetries();
                 if (!suppressEmitRef.current && !playbackRef.current?.isPlaying) {
                   callbacksRef.current.onPlayEmit?.(Number(event.target.getCurrentTime?.() || 0));
+                }
+              } else if (event.data === YTState.CUED || event.data === YTState.UNSTARTED) {
+                // On iPhone Safari/Brave, next song often stalls in CUED (5) unless explicitly kicked!
+                if (playbackRef.current?.isPlaying && (!playbackRef.current.sourceType || playbackRef.current.sourceType === 'youtube')) {
+                  try {
+                    event.target.playVideo?.();
+                  } catch {
+                    // Ignore
+                  }
                 }
               } else if (event.data === YTState.PAUSED) {
                 setLocalPlaying(false);
@@ -279,11 +320,14 @@ export default function PlayerStage({
                 }
               } else if (event.data === YTState.ENDED) {
                 setLocalPlaying(false);
+                clearAutoPlayRetries();
                 const endedId = currentVideoIdRef.current || playbackRef.current?.videoId;
                 if (endedId) callbacksRef.current.onEndedEmit?.(endedId);
               }
             },
-            onError: () => setNeedsUnlock(false),
+            onError: () => {
+              clearAutoPlayRetries();
+            },
           },
         });
       })
@@ -291,7 +335,7 @@ export default function PlayerStage({
 
     return () => {
       mounted = false;
-      if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
+      clearAutoPlayRetries();
       try {
         playerRef.current?.destroy?.();
       } catch {
@@ -404,10 +448,9 @@ export default function PlayerStage({
         video.currentTime = targetTime;
       }
       if (pb.isPlaying) {
-        video.play()?.catch(() => setNeedsUnlock(true));
+        video.play()?.catch(() => {});
       } else {
         video.pause();
-        setNeedsUnlock(false);
       }
     } catch {
       // Ignore
@@ -464,7 +507,6 @@ export default function PlayerStage({
   useEffect(() => {
     return registerMediaSessionHandlers({
       onPlay: () => {
-        setNeedsUnlock(false);
         const t = Number(playerRef.current?.getCurrentTime?.() || localTime || 0);
         playerRef.current?.playVideo?.();
         onPlayEmit(t);
@@ -483,44 +525,8 @@ export default function PlayerStage({
     });
   }, [localTime, queueCount, radioMode]);
 
-  function handleUnlockTap() {
-    setNeedsUnlock(false);
-    if (isNativeVideo) {
-      const video = videoElRef.current;
-      if (!video) return;
-      const target = computeTargetTime(playback);
-      suppressEmitRef.current = true;
-      setTimeout(() => {
-        suppressEmitRef.current = false;
-      }, 600);
-      try {
-        video.muted = false;
-        video.currentTime = target;
-        video.play()?.catch(() => {});
-      } catch {
-        // Ignore
-      }
-      return;
-    }
-    const player = playerRef.current;
-    if (!player || !playback?.videoId) return;
-    const target = computeTargetTime(playback);
-    suppressEmitRef.current = true;
-    setTimeout(() => {
-      suppressEmitRef.current = false;
-    }, 700);
-    try {
-      player.unMute?.();
-      player.seekTo?.(target, true);
-      player.playVideo?.();
-    } catch {
-      // Ignore
-    }
-  }
-
   function handleTogglePlayPause() {
     if (!playback?.videoId || isEmbed) return;
-    setNeedsUnlock(false);
     if (isNativeVideo) {
       const video = videoElRef.current;
       if (!video) return;
@@ -634,7 +640,6 @@ export default function PlayerStage({
                 playsInline
                 preload="metadata"
                 onPlay={(e) => {
-                  setNeedsUnlock(false);
                   setLocalPlaying(true);
                   if (!suppressEmitRef.current && !playbackRef.current?.isPlaying) {
                     onPlayEmit(Number(e.currentTarget.currentTime || 0));
@@ -751,25 +756,6 @@ export default function PlayerStage({
                     </div>
                   </div>
                 </div>
-              </div>
-            )}
-
-            {/* iOS Safari Autoplay Unlock Overlay */}
-            {needsUnlock && hasTrack && (
-              <div
-                className="unlock-overlay"
-                onClick={handleUnlockTap}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') handleUnlockTap();
-                }}
-              >
-                <button type="button" className="unlock-btn" onClick={handleUnlockTap}>
-                  <Volume2 size={18} />
-                  Tap to Join Live Audio Sync
-                </button>
-                <div className="unlock-sub">Tap once to unlock audio sync on your iPhone.</div>
               </div>
             )}
 
