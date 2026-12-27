@@ -11,6 +11,7 @@ import {
   Sparkles,
   ArrowUpLeft,
   Film,
+  Instagram,
 } from 'lucide-react';
 import { extractYouTubeId } from '../lib/youtube';
 import { resolveMovieInput } from '../lib/mediaSource';
@@ -244,8 +245,32 @@ export default function Navbar({
           </div>
         </div>
 
+        {/* Centered subtle Follow Us pill above Search (Desktop) */}
+        <a
+          href="https://www.instagram.com/aaduuu__._07/"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="ig-follow-pill ig-follow-pill--desktop"
+          title="Follow us on Instagram"
+          aria-label="Follow us on Instagram"
+        >
+          <Instagram size={14} className="ig-icon" />
+          <span>Follow Us</span>
+        </a>
+
         {/* Clean Status + Compact Actions */}
         <div className="nav-right">
+          <a
+            href="https://www.instagram.com/aaduuu__._07/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ig-follow-pill ig-follow-pill--mobile"
+            title="Follow us on Instagram"
+            aria-label="Follow us on Instagram"
+          >
+            <Instagram size={14} className="ig-icon" />
+          </a>
+
           <div
             className={`partner-pill ${isSyncedWithPartner ? 'partner-pill--synced' : ''}`}
             role="status"

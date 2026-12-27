@@ -3939,6 +3939,86 @@ body,
   }
 }
 
+/* Sleek Instagram Follow Us Pill in Navbar Center */
+.ig-follow-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(
+    135deg,
+    rgba(245, 133, 41, 0.14),
+    rgba(221, 42, 123, 0.16),
+    rgba(129, 52, 175, 0.16)
+  );
+  border: 1px solid rgba(221, 42, 123, 0.34);
+  color: #fce7f3;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow: 0 0 16px rgba(221, 42, 123, 0.14);
+  transition: transform 0.16s ease, box-shadow 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+.ig-follow-pill:hover {
+  transform: translateY(-1px);
+  border-color: rgba(244, 114, 182, 0.65);
+  background: linear-gradient(
+    135deg,
+    rgba(245, 133, 41, 0.24),
+    rgba(221, 42, 123, 0.28),
+    rgba(129, 52, 175, 0.28)
+  );
+  box-shadow: 0 0 22px rgba(221, 42, 123, 0.32);
+  color: #ffffff;
+}
+
+.ig-follow-pill:active {
+  transform: scale(0.95);
+}
+
+.ig-icon {
+  color: #f472b6;
+  flex-shrink: 0;
+}
+
+.ig-follow-pill--desktop {
+  display: none;
+}
+
+.ig-follow-pill--mobile {
+  width: 29px;
+  height: 29px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+@media (min-width: 900px) {
+  .ig-follow-pill--desktop {
+    display: inline-flex;
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .ig-follow-pill--desktop:hover {
+    transform: translateX(-50%) translateY(-1px);
+  }
+
+  .ig-follow-pill--desktop:active {
+    transform: translateX(-50%) scale(0.95);
+  }
+
+  .ig-follow-pill--mobile {
+    display: none;
+  }
+}
+
 @keyframes toastIn {
   from { opacity: 0; transform: translate(-50%, 10px); }
   to { opacity: 1; transform: translate(-50%, 0); }
