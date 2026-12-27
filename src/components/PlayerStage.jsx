@@ -100,6 +100,12 @@ export default function PlayerStage({
   const callbacksRef = useRef({ onPlayEmit, onPauseEmit, onEndedEmit });
   const unlockTimerRef = useRef(null);
   const autoPlayRetryRef = useRef(null);
+  const suppressTimerRef = useRef(null);
+  const nudgeTimeoutRef = useRef(null);
+  const nudgingRef = useRef(false);
+  const unstickCountRef = useRef(0);
+  const stallStartedAtRef = useRef(null);
+  const lastObservedTimeRef = useRef(-1);
   const sleepMenuRef = useRef(null);
 
   callbacksRef.current = { onPlayEmit, onPauseEmit, onEndedEmit };
@@ -115,6 +121,16 @@ export default function PlayerStage({
   playbackRef.current = playback;
   clockOffsetRef.current = clockOffset;
 
+  function suppressEventsFor(ms = 550) {
+    suppressEmitRef.current = true;
+    if (suppressTimerRef.current) clearTimeout(suppressTimerRef.current);
+    suppressTimerRef.current = setTimeout(() => {
+      suppressEmitRef.current = false;
+      nudgingRef.current = false;
+      suppressTimerRef.current = null;
+    }, ms);
+  }
+
   function clearAutoPlayRetries() {
     if (unlockTimerRef.current) {
       clearTimeout(unlockTimerRef.current);
@@ -124,40 +140,141 @@ export default function PlayerStage({
       clearInterval(autoPlayRetryRef.current);
       autoPlayRetryRef.current = null;
     }
+    if (nudgeTimeoutRef.current) {
+      clearTimeout(nudgeTimeoutRef.current);
+      nudgeTimeoutRef.current = null;
+    }
+    stallStartedAtRef.current = null;
   }
 
   /**
-   * Reliably kicks YouTube into playing after loadVideoById / CUED on iOS Safari & Brave
-   * (where a single playVideo() call can be dropped before the iframe finishes cueing).
+   * Mirrors the manual Pause -> Play toggle that unsticks iOS Safari/Brave's YouTube iframe
+   * when it freezes on the spinning buffering loader at 0:00, without emitting to the partner.
    */
-  function ensureYouTubePlaying() {
+  function triggerSilentPausePlayNudge(videoId) {
+    const player = playerRef.current;
+    if (!player || !readyRef.current || !playbackRef.current?.isPlaying) return;
+    if (currentVideoIdRef.current !== videoId) return;
+    if (playbackRef.current.sourceType && playbackRef.current.sourceType !== 'youtube') return;
+    if (nudgingRef.current) return;
+
+    nudgingRef.current = true;
+    unstickCountRef.current += 1;
+    suppressEventsFor(950);
+
+    try {
+      player.pauseVideo?.();
+    } catch {
+      // Ignore transient iframe errors
+    }
+
+    if (nudgeTimeoutRef.current) clearTimeout(nudgeTimeoutRef.current);
+    nudgeTimeoutRef.current = setTimeout(() => {
+      nudgeTimeoutRef.current = null;
+      const p = playerRef.current;
+      if (
+        !p ||
+        !readyRef.current ||
+        !playbackRef.current?.isPlaying ||
+        currentVideoIdRef.current !== videoId
+      ) {
+        nudgingRef.current = false;
+        return;
+      }
+      try {
+        p.playVideo?.();
+      } catch {
+        // Ignore transient iframe errors
+      }
+    }, 180);
+  }
+
+  /**
+   * Keeps watching YouTube after loadVideoById / Play on iOS Safari & Brave.
+   * Unlike checking only state === 1 || 3, we stay active while stuck in BUFFERING (3)
+   * or at 0:00 with no time progress, kicking CUED/UNSTARTED and auto-nudging stalls.
+   */
+  function ensureYouTubePlaying({ resetBudget = false, allowPendingPlay = false } = {}) {
     clearAutoPlayRetries();
-    const kick = () => {
+    const targetVideoId = playbackRef.current?.videoId || currentVideoIdRef.current;
+    if (!targetVideoId) return;
+
+    if (resetBudget) {
+      unstickCountRef.current = 0;
+    }
+    lastObservedTimeRef.current = -1;
+    stallStartedAtRef.current = Date.now();
+    const startedAt = Date.now();
+
+    const checkAndKick = () => {
       const player = playerRef.current;
-      if (!player || !readyRef.current || !playbackRef.current?.isPlaying) return false;
-      if (playbackRef.current.sourceType && playbackRef.current.sourceType !== 'youtube') return false;
+      const pb = playbackRef.current;
+      if (!player || !readyRef.current) return true;
+      if (!pb?.isPlaying) {
+        // When kicked optimistically on manual Play tap, wait briefly for socket echo
+        if (allowPendingPlay && Date.now() - startedAt < 2000) return false;
+        return true;
+      }
+      if (pb.sourceType && pb.sourceType !== 'youtube') return true;
+      if (currentVideoIdRef.current && currentVideoIdRef.current !== targetVideoId) return true;
+
       try {
         const state = player.getPlayerState?.();
-        // 1 = PLAYING, 3 = BUFFERING -> already running!
-        if (state === 1 || state === 3) {
+        const curTime = Number(player.getCurrentTime?.() || 0);
+        const now = Date.now();
+
+        const advanced =
+          lastObservedTimeRef.current >= 0 && curTime > lastObservedTimeRef.current + 0.05;
+        if (Number.isFinite(curTime)) {
+          lastObservedTimeRef.current = curTime;
+        }
+
+        // Only consider playback healthy once PLAYING and actually advancing past 0:00
+        if (state === 1 && curTime > 0.15 && (advanced || curTime > 0.5)) {
           clearAutoPlayRetries();
           return true;
         }
-        player.playVideo?.();
+
+        if (advanced) {
+          stallStartedAtRef.current = now;
+          return false;
+        }
+
+        if (state === 5 || state === -1) {
+          // CUED or UNSTARTED — kick playback directly
+          player.playVideo?.();
+        }
+
+        if (!stallStartedAtRef.current) {
+          stallStartedAtRef.current = now;
+        }
+
+        const stuckFor = now - stallStartedAtRef.current;
+        const nudgeWait = unstickCountRef.current === 0 ? 1900 : 2600;
+        const isStalledState =
+          state === 3 || state === 5 || state === -1 || (state === 1 && curTime <= 0.15);
+
+        if (isStalledState && stuckFor >= nudgeWait && unstickCountRef.current < 3 && !nudgingRef.current) {
+          triggerSilentPausePlayNudge(targetVideoId);
+          stallStartedAtRef.current = now;
+        }
+
+        // Stop watching after max nudges + cooldown so slow networks aren't thrashed forever
+        if (unstickCountRef.current >= 3 && now - startedAt > 14000) {
+          return true;
+        }
       } catch {
         // Ignore transient iframe busy errors
       }
       return false;
     };
 
-    kick();
-    let tries = 0;
+    checkAndKick();
     autoPlayRetryRef.current = setInterval(() => {
-      tries += 1;
-      if (kick() || tries >= 8) {
+      if (checkAndKick() || Date.now() - startedAt > 16000) {
         clearAutoPlayRetries();
       }
-    }, 450);
+    }, 350);
   }
 
   useEffect(() => {
@@ -213,37 +330,43 @@ export default function PlayerStage({
     // Never jump-back seek the sender's own player when their own play/pause/seek echoes back
     if (isSelfEcho) return;
 
-    suppressEmitRef.current = true;
-    setTimeout(() => {
-      suppressEmitRef.current = false;
-    }, 380);
+    suppressEventsFor(450);
+
+    const isFreshStart =
+      pb._reason === 'load' ||
+      pb._reason === 'auto-next' ||
+      pb._reason === 'radio-next' ||
+      pb._reason === 'next';
+    // Integer 0 on fresh starts avoids iOS WebKit YouTube iframe buffering deadlocks at 0:00
+    const safeStart =
+      (isFreshStart && targetTime < 2.5) || targetTime < 1.2 ? 0 : Math.floor(targetTime);
 
     if (!sameVideo) {
       currentVideoIdRef.current = pb.videoId;
       try {
         if (pb.isPlaying) {
-          player.loadVideoById({ videoId: pb.videoId, startSeconds: targetTime });
+          player.loadVideoById({ videoId: pb.videoId, startSeconds: safeStart });
         } else {
-          player.cueVideoById({ videoId: pb.videoId, startSeconds: targetTime });
+          player.cueVideoById({ videoId: pb.videoId, startSeconds: safeStart });
         }
       } catch {
         // Ignore transient iframe busy errors
       }
-      setLocalTime(targetTime);
-      onTimeTick?.(targetTime);
+      setLocalTime(safeStart);
+      onTimeTick?.(safeStart);
     } else if (forceSeek) {
       try {
-        player.seekTo(targetTime, true);
+        player.seekTo(safeStart, true);
       } catch {
         // Ignore
       }
-      setLocalTime(targetTime);
-      onTimeTick?.(targetTime);
+      setLocalTime(safeStart);
+      onTimeTick?.(safeStart);
     } else {
       try {
         const current = Number(player.getCurrentTime?.() || 0);
         if (Math.abs(current - targetTime) > 0.9) {
-          player.seekTo(targetTime, true);
+          player.seekTo(Math.floor(targetTime), true);
         }
       } catch {
         // Ignore
@@ -251,7 +374,7 @@ export default function PlayerStage({
     }
 
     if (pb.isPlaying) {
-      ensureYouTubePlaying();
+      ensureYouTubePlaying({ resetBudget: !sameVideo || pb._reason === 'load' || pb._reason === 'resync' });
     } else {
       clearAutoPlayRetries();
       try {
@@ -300,9 +423,13 @@ export default function PlayerStage({
               };
               if (event.data === YTState.PLAYING) {
                 setLocalPlaying(true);
-                clearAutoPlayRetries();
+                const curTime = Number(event.target.getCurrentTime?.() || 0);
+                // Only clear stall retries once playback has genuinely moved past 0:00
+                if (curTime > 0.15) {
+                  clearAutoPlayRetries();
+                }
                 if (!suppressEmitRef.current && !playbackRef.current?.isPlaying) {
-                  callbacksRef.current.onPlayEmit?.(Number(event.target.getCurrentTime?.() || 0));
+                  callbacksRef.current.onPlayEmit?.(curTime);
                 }
               } else if (event.data === YTState.CUED || event.data === YTState.UNSTARTED) {
                 // On iPhone Safari/Brave, next song often stalls in CUED (5) unless explicitly kicked!
@@ -314,8 +441,11 @@ export default function PlayerStage({
                   }
                 }
               } else if (event.data === YTState.PAUSED) {
+                // Ignore the transient PAUSED event emitted by our silent pause->play unstick nudge
+                if (nudgingRef.current) return;
                 setLocalPlaying(false);
                 if (!suppressEmitRef.current && playbackRef.current?.isPlaying) {
+                  clearAutoPlayRetries();
                   callbacksRef.current.onPauseEmit?.(Number(event.target.getCurrentTime?.() || 0));
                 }
               } else if (event.data === YTState.ENDED) {
@@ -336,6 +466,10 @@ export default function PlayerStage({
     return () => {
       mounted = false;
       clearAutoPlayRetries();
+      if (suppressTimerRef.current) {
+        clearTimeout(suppressTimerRef.current);
+        suppressTimerRef.current = null;
+      }
       try {
         playerRef.current?.destroy?.();
       } catch {
@@ -548,19 +682,16 @@ export default function PlayerStage({
     const player = playerRef.current;
     const current = Number(player?.getCurrentTime?.() || localTime || 0);
     if (playback.isPlaying) {
-      suppressEmitRef.current = true;
+      clearAutoPlayRetries();
+      nudgingRef.current = false;
+      suppressEventsFor(500);
       player?.pauseVideo?.();
-      setTimeout(() => {
-        suppressEmitRef.current = false;
-      }, 500);
       onPauseEmit(current);
     } else {
-      suppressEmitRef.current = true;
+      suppressEventsFor(500);
       player?.unMute?.();
       player?.playVideo?.();
-      setTimeout(() => {
-        suppressEmitRef.current = false;
-      }, 500);
+      ensureYouTubePlaying({ resetBudget: true, allowPendingPlay: true });
       onPlayEmit(current);
     }
   }
