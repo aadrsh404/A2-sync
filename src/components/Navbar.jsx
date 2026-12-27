@@ -12,19 +12,29 @@ import {
   ArrowUpLeft,
   Film,
   Instagram,
+  RefreshCw,
 } from 'lucide-react';
 import { extractYouTubeId } from '../lib/youtube';
 import { resolveMovieInput } from '../lib/mediaSource';
 import NavbarStars from './NavbarStars.jsx';
 
-const MOOD_CHIPS = [
-  'Arijit Singh romantic songs',
-  'Hindi lofi night drive',
-  'Kesariya',
-  'Ed Sheeran Perfect',
-  'Punjabi love songs',
-  'Apocalypse Cigarettes After Sex',
+const FALLBACK_BOLLYWOOD_PICKS = [
+  { videoId: 'Umqb9KENgmk', shortTitle: 'Tum Hi Ho', title: 'Arijit Singh - Tum Hi Ho (Aashiqui 2)', author: 'T-Series', duration: '4:28', thumbnail: 'https://i.ytimg.com/vi/Umqb9KENgmk/hqdefault.jpg' },
+  { videoId: 'BddP6PYo2gs', shortTitle: 'Kesariya', title: 'Kesariya - Brahmāstra | Arijit Singh', author: 'Sony Music India', duration: '2:53', thumbnail: 'https://i.ytimg.com/vi/BddP6PYo2gs/hqdefault.jpg' },
+  { videoId: 'orYf6VDtj_k', shortTitle: 'Raataan Lambiyan', title: 'Raataan Lambiyan - Shershaah | Jubin Nautiyal', author: 'Sony Music India', duration: '3:54', thumbnail: 'https://i.ytimg.com/vi/orYf6VDtj_k/hqdefault.jpg' },
+  { videoId: '9pIXNy-pS10', shortTitle: 'Khairiyat', title: 'Khairiyat - Chhichhore | Arijit Singh', author: 'T-Series', duration: '3:46', thumbnail: 'https://i.ytimg.com/vi/9pIXNy-pS10/hqdefault.jpg' },
+  { videoId: 'Nnop2walGmM', shortTitle: 'Tum Se', title: 'Tum Se - Teri Baaton Mein Aisa Uljha Jiya', author: 'T-Series', duration: '4:22', thumbnail: 'https://i.ytimg.com/vi/Nnop2walGmM/hqdefault.jpg' },
+  { videoId: 'FJ55SHCzt88', shortTitle: 'Humdard', title: 'Humdard - Ek Villain | Arijit Singh', author: 'T-Series', duration: '4:19', thumbnail: 'https://i.ytimg.com/vi/FJ55SHCzt88/hqdefault.jpg' },
 ];
+
+function pickRandomSix(pool) {
+  const arr = [...pool];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr.slice(0, 6);
+}
 
 export default function Navbar({
   roomId,
@@ -40,6 +50,8 @@ export default function Navbar({
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [results, setResults] = useState([]);
+  const [trendingPool, setTrendingPool] = useState(FALLBACK_BOLLYWOOD_PICKS);
+  const [quickPicks, setQuickPicks] = useState(() => pickRandomSix(FALLBACK_BOLLYWOOD_PICKS));
   const [sourceLabel, setSourceLabel] = useState('');
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(false);
@@ -66,6 +78,23 @@ export default function Navbar({
       document.removeEventListener('touchstart', handleOutside);
     };
   }, []);
+
+  // Load fresh live Bollywood trending songs for Quick Picks
+  useEffect(() => {
+    fetch('/api/trending')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.items) && data.items.length >= 4) {
+          setTrendingPool(data.items);
+          setQuickPicks(pickRandomSix(data.items));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  function refreshQuickPicks() {
+    setQuickPicks(pickRandomSix(trendingPool));
+  }
 
   async function runSuggest(term) {
     const q = term.trim();
@@ -355,32 +384,44 @@ export default function Navbar({
 
           {open && (
             <div className="search-dropdown" role="listbox">
-              {/* Couple mood chips when input is empty */}
+              {/* Live Trending Bollywood Quick Picks when input is empty */}
               {!query.trim() && (
                 <div className="mood-section">
                   <div className="search-dropdown-header">
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                       <Heart size={11} color="#fb7185" fill="#fb7185" />
-                      Quick Picks
+                      Trending Bollywood
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setOpen(false)}
-                      className="dropdown-close-btn"
-                    >
-                      Close
-                    </button>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                      <button
+                        type="button"
+                        onClick={refreshQuickPicks}
+                        className="dropdown-close-btn"
+                        title="Show different songs"
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                      >
+                        <RefreshCw size={11} /> Shuffle
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOpen(false)}
+                        className="dropdown-close-btn"
+                      >
+                        Close
+                      </button>
+                    </div>
                   </div>
                   <div className="mood-chips">
-                    {MOOD_CHIPS.map((chip) => (
+                    {quickPicks.map((track) => (
                       <button
-                        key={chip}
+                        key={track.videoId}
                         type="button"
                         className="mood-chip"
-                        onClick={() => handlePickSuggestion(chip)}
+                        onClick={() => handleSelectPlay(track)}
+                        title={track.title}
                       >
                         <Sparkles size={11} color="#fb7185" />
-                        {chip}
+                        {track.shortTitle || track.title}
                       </button>
                     ))}
                   </div>

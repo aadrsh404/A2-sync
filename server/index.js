@@ -1372,6 +1372,107 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+const BOLLYWOOD_LABEL_RE =
+  /t-series|sony music india|zee music|yrf|saregama|tips official|universal music india|warner music india|desi music factory/i;
+const TRENDING_BAD_RE =
+  /jukebox|mashup|nonstop|non-stop|1 hour|2 hour|playlist|album|collection|top 10|top 20|best of|audio jukebox|compilation|trailer|teaser|reaction|review|remix|lofi|slowed|mixtape|dialogue|promo/i;
+
+const EVERGREEN_BOLLYWOOD_HITS = [
+  { videoId: 'Umqb9KENgmk', shortTitle: 'Tum Hi Ho', title: 'Arijit Singh - Tum Hi Ho (Aashiqui 2)', author: 'T-Series', duration: '4:28', thumbnail: 'https://i.ytimg.com/vi/Umqb9KENgmk/hqdefault.jpg' },
+  { videoId: 'BddP6PYo2gs', shortTitle: 'Kesariya', title: 'Kesariya - Brahmāstra | Arijit Singh', author: 'Sony Music India', duration: '2:53', thumbnail: 'https://i.ytimg.com/vi/BddP6PYo2gs/hqdefault.jpg' },
+  { videoId: 'orYf6VDtj_k', shortTitle: 'Raataan Lambiyan', title: 'Raataan Lambiyan - Shershaah | Jubin Nautiyal', author: 'Sony Music India', duration: '3:54', thumbnail: 'https://i.ytimg.com/vi/orYf6VDtj_k/hqdefault.jpg' },
+  { videoId: '9pIXNy-pS10', shortTitle: 'Khairiyat', title: 'Khairiyat - Chhichhore | Arijit Singh', author: 'T-Series', duration: '3:46', thumbnail: 'https://i.ytimg.com/vi/9pIXNy-pS10/hqdefault.jpg' },
+  { videoId: 'Nnop2walGmM', shortTitle: 'Tum Se', title: 'Tum Se - Teri Baaton Mein Aisa Uljha Jiya', author: 'T-Series', duration: '4:22', thumbnail: 'https://i.ytimg.com/vi/Nnop2walGmM/hqdefault.jpg' },
+  { videoId: 'VdyBtGaspss', shortTitle: 'Chahun Main Ya Naa', title: 'Chahun Main Ya Naa - Aashiqui 2', author: 'T-Series', duration: '4:01', thumbnail: 'https://i.ytimg.com/vi/VdyBtGaspss/hqdefault.jpg' },
+  { videoId: 'FJ55SHCzt88', shortTitle: 'Humdard', title: 'Humdard - Ek Villain | Arijit Singh', author: 'T-Series', duration: '4:19', thumbnail: 'https://i.ytimg.com/vi/FJ55SHCzt88/hqdefault.jpg' },
+  { videoId: 'H2f7MZaw3Yo', shortTitle: 'Samjhawan', title: 'Samjhawan - Arijit Singh, Shreya Ghoshal', author: 'Sony Music India', duration: '4:26', thumbnail: 'https://i.ytimg.com/vi/H2f7MZaw3Yo/hqdefault.jpg' },
+];
+
+let trendingCache = { items: [], expiresAt: 0 };
+
+function makeShortSongLabel(rawTitle) {
+  let clean = String(rawTitle || '')
+    .split('|')[0]
+    .replace(/\[[^\]]*\]|\([^)]*\)/g, ' ')
+    .replace(/:\s*.*$/, (m) => (m.length > 26 ? '' : m))
+    .replace(
+      /\b(full video|full song|official video|official music video|lyric video|lyrical|audio|8k|4k|hd|bonus track|song|video|film version|reprise)\b/gi,
+      ' '
+    )
+    .replace(/\s+-\s+.*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) clean = String(rawTitle || '').slice(0, 24).trim();
+  if (clean.length > 26) clean = clean.slice(0, 24).trim() + '…';
+  return clean;
+}
+
+async function fetchTrendingBollywood() {
+  if (trendingCache.items.length >= 6 && Date.now() < trendingCache.expiresAt) {
+    return trendingCache.items;
+  }
+
+  const queries = [
+    'trending bollywood songs T-Series Sony Music India Zee Music',
+    'latest hindi romantic songs Arijit Singh T-Series',
+  ];
+  const seen = new Set();
+  const collected = [];
+
+  for (const q of queries) {
+    try {
+      const items = await searchYouTubeInnertube(q);
+      for (const it of items) {
+        if (!it?.videoId || seen.has(it.videoId)) continue;
+        if (TRENDING_BAD_RE.test(it.title)) continue;
+        if (!BOLLYWOOD_LABEL_RE.test(it.author)) continue;
+        // Skip anything with > 7 min duration (compilations/jukeboxes)
+        const durParts = String(it.duration || '').split(':').map(Number);
+        if (durParts.length === 3 || (durParts.length === 2 && durParts[0] >= 8)) continue;
+        seen.add(it.videoId);
+        collected.push({
+          sourceType: 'youtube',
+          videoId: it.videoId,
+          mediaUrl: '',
+          shortTitle: makeShortSongLabel(it.title),
+          title: it.title,
+          author: it.author,
+          duration: it.duration || '',
+          thumbnail: it.thumbnail || `https://i.ytimg.com/vi/${it.videoId}/hqdefault.jpg`,
+        });
+      }
+    } catch {
+      // Try next query
+    }
+  }
+
+  // Top up with verified evergreen Bollywood hits so pool is always rich & reliable
+  for (const hit of EVERGREEN_BOLLYWOOD_HITS) {
+    if (!seen.has(hit.videoId)) {
+      seen.add(hit.videoId);
+      collected.push({ sourceType: 'youtube', mediaUrl: '', ...hit });
+    }
+  }
+
+  if (collected.length > 0) {
+    trendingCache = {
+      items: collected.slice(0, 24),
+      expiresAt: Date.now() + 30 * 60 * 1000, // 30-min cache
+    };
+  }
+
+  return trendingCache.items.length > 0 ? trendingCache.items : EVERGREEN_BOLLYWOOD_HITS;
+}
+
+app.get('/api/trending', searchLimiter, async (_req, res) => {
+  try {
+    const items = await fetchTrendingBollywood();
+    res.json({ items });
+  } catch {
+    res.json({ items: EVERGREEN_BOLLYWOOD_HITS });
+  }
+});
+
 app.get('/api/lyrics', searchLimiter, async (req, res) => {
   try {
     const title = String(req.query.title || '').trim().slice(0, MAX_QUERY_LEN);
