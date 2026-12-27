@@ -2458,6 +2458,202 @@ button {
 }
 
 /* Sleep Timer Popover */
+.now-playing-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.like-track-btn {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: transform 0.14s ease, color 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+}
+
+.like-track-btn:hover {
+  color: #fb7185;
+  background: rgba(251, 113, 133, 0.12);
+}
+
+.like-track-btn:active {
+  transform: scale(0.88);
+}
+
+.like-track-btn--active {
+  color: #fb7185;
+  background: rgba(251, 113, 133, 0.18);
+  border-color: rgba(251, 113, 133, 0.45);
+}
+
+.tab-btn--liked {
+  color: #fecdd3;
+}
+
+.tab-badge--liked {
+  background: rgba(251, 113, 133, 0.24);
+  color: #fecdd3;
+}
+
+.liked-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.liked-toolbar {
+  padding: 10px 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
+
+.liked-search-box {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 11px;
+  height: 32px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.liked-search-box input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font-size: 12.5px;
+}
+
+.liked-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.liked-action-pill {
+  flex: 1;
+  height: 28px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.liked-action-pill:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.liked-action-pill:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.liked-action-pill--primary {
+  background: rgba(251, 113, 133, 0.18);
+  border-color: rgba(251, 113, 133, 0.4);
+  color: #fecdd3;
+}
+
+.liked-action-pill--active {
+  background: rgba(34, 197, 94, 0.18);
+  border-color: rgba(34, 197, 94, 0.45);
+  color: #bbf7d0;
+}
+
+.liked-import-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.liked-import-form input {
+  flex: 1;
+  min-width: 140px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f8fafc;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.liked-import-form button {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #22c55e, #16a34a);
+  color: #052e16;
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.liked-import-err {
+  width: 100%;
+  font-size: 11px;
+  color: #fda4af;
+}
+
+.liked-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.liked-item--playing {
+  border-color: rgba(251, 113, 133, 0.45);
+  background: rgba(251, 113, 133, 0.08);
+}
+
+.liked-thumb-fallback {
+  width: 44px;
+  height: 32px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, rgba(251, 113, 133, 0.25), rgba(129, 140, 248, 0.25));
+  color: #fda4af;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.liked-item-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
 .sleep-wrap {
   position: relative;
 }
@@ -3438,9 +3634,10 @@ button {
   }
 
   .tab-btn {
-    padding: 6px 8px;
-    font-size: 11.5px;
-    gap: 5px;
+    padding: 6px 4px;
+    font-size: 11px;
+    gap: 3px;
+    white-space: nowrap;
   }
 
   .chat-messages {

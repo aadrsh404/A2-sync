@@ -48,6 +48,7 @@ export default function App() {
     brandCredit: '',
     profiles: [],
   });
+  const [adminLikes, setAdminLikes] = useState([]);
   const [participants, setParticipants] = useState([]);
   const [typingMap, setTypingMap] = useState({});
   const [playback, setPlayback] = useState({
@@ -84,6 +85,60 @@ export default function App() {
     return () => registerHapticLabel(null);
   }, []);
 
+  function readLocalLikesBackup() {
+    try {
+      const raw = localStorage.getItem('a2sync_admin_likes');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveLocalLikesBackup(items) {
+    try {
+      localStorage.setItem('a2sync_admin_likes', JSON.stringify(items || []));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+
+  async function loadAdminLikes(tokenOverride = '') {
+    try {
+      const token = tokenOverride || localStorage.getItem('a2sync_admin_token') || '';
+      if (!token) return;
+      const res = await fetch('/api/admin/likes', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) return;
+      const serverItems = Array.isArray(data.items) ? data.items : [];
+      const backup = readLocalLikesBackup();
+      if (serverItems.length === 0 && backup.length > 0) {
+        // Restore browser backup automatically if server disk reset (e.g. Render redeploy)
+        const syncRes = await fetch('/api/admin/likes/sync', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ items: backup }),
+        });
+        const syncData = await syncRes.json().catch(() => ({}));
+        if (syncRes.ok && Array.isArray(syncData?.items)) {
+          setAdminLikes(syncData.items);
+          saveLocalLikesBackup(syncData.items);
+          return;
+        }
+      }
+      setAdminLikes(serverItems);
+      saveLocalLikesBackup(serverItems);
+    } catch {
+      const fallback = readLocalLikesBackup();
+      if (fallback.length > 0) setAdminLikes(fallback);
+    }
+  }
+
   // Silently restore unlocked private mode via Authorization Bearer header (never query string)
   useEffect(() => {
     try {
@@ -100,6 +155,7 @@ export default function App() {
               brandCredit: data.brandCredit || '',
               profiles: Array.isArray(data.profiles) ? data.profiles : [],
             });
+            loadAdminLikes(savedToken);
           } else {
             localStorage.removeItem('a2sync_admin_token');
           }
@@ -131,6 +187,7 @@ export default function App() {
       } catch {
         // Ignore
       }
+      loadAdminLikes(data.token || '');
       showToast('Unlocked');
       return { ok: true, profiles: data.profiles || [] };
     } catch {
@@ -166,7 +223,237 @@ export default function App() {
       // Ignore
     }
     setAdminState({ unlocked: false, brandCredit: '', profiles: [] });
+    setAdminLikes([]);
     showToast('Locked');
+  }
+
+  async function handleToggleLike(track) {
+    if (!adminState.unlocked || !track?.title) return;
+    if (track.sourceType && track.sourceType !== 'youtube') return;
+    try {
+      const token = localStorage.getItem('a2sync_admin_token') || '';
+      const res = await fetch('/api/admin/likes/toggle', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          track: {
+            videoId: track.videoId || '',
+            title: track.title,
+            author: track.author || 'YouTube',
+            duration: track.duration || '',
+            thumbnail: track.thumbnail || '',
+            source: 'youtube',
+          },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.ok && Array.isArray(data.items)) {
+        setAdminLikes(data.items);
+        saveLocalLikesBackup(data.items);
+        triggerHaptic(18);
+        showToast(data.liked ? 'Saved to Liked Songs' : 'Removed from Liked Songs');
+      }
+    } catch {
+      showToast('Could not update Liked Songs');
+    }
+  }
+
+  async function handleRemoveLike(item) {
+    if (!adminState.unlocked || !item) return;
+    try {
+      const token = localStorage.getItem('a2sync_admin_token') || '';
+      const res = await fetch('/api/admin/likes/remove', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ id: item.id, videoId: item.videoId || '' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.ok && Array.isArray(data.items)) {
+        setAdminLikes(data.items);
+        saveLocalLikesBackup(data.items);
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  async function resolveLikedTrack(item) {
+    if (item?.videoId) {
+      return {
+        videoId: item.videoId,
+        title: item.title,
+        author: item.author || 'YouTube',
+        duration: item.duration || '',
+        thumbnail: item.thumbnail || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
+      };
+    }
+    const query = `${item.title} ${item.author || ''}`.trim();
+    const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => ({}));
+    const first = Array.isArray(data?.items) ? data.items[0] : null;
+    if (!first?.videoId) return null;
+
+    // Cache resolved YouTube ID permanently back into Liked Songs
+    try {
+      const token = localStorage.getItem('a2sync_admin_token') || '';
+      const upRes = await fetch('/api/admin/likes/update', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          id: item.id,
+          videoId: first.videoId,
+          thumbnail: first.thumbnail || '',
+          duration: first.duration || item.duration || '',
+        }),
+      });
+      const upData = await upRes.json().catch(() => ({}));
+      if (upRes.ok && Array.isArray(upData?.items)) {
+        setAdminLikes(upData.items);
+        saveLocalLikesBackup(upData.items);
+      }
+    } catch {
+      // Ignore cache error
+    }
+
+    return {
+      videoId: first.videoId,
+      title: item.title || first.title,
+      author: item.author || first.author,
+      duration: first.duration || item.duration || '',
+      thumbnail: first.thumbnail || item.thumbnail || `https://i.ytimg.com/vi/${first.videoId}/hqdefault.jpg`,
+    };
+  }
+
+  async function handlePlayLikedItem(item) {
+    if (!roomId) {
+      setLobbyOpen(true);
+      return null;
+    }
+    try {
+      const track = await resolveLikedTrack(item);
+      if (!track) {
+        showToast('Could not match that song on YouTube');
+        return null;
+      }
+      handlePlayNow(track);
+      return track;
+    } catch {
+      showToast('Could not play that song');
+      return null;
+    }
+  }
+
+  async function handleQueueLikedItem(item) {
+    if (!roomId) {
+      setLobbyOpen(true);
+      return null;
+    }
+    try {
+      const track = await resolveLikedTrack(item);
+      if (!track) {
+        showToast('Could not match that song on YouTube');
+        return null;
+      }
+      handleQueueAdd(track);
+      return track;
+    } catch {
+      showToast('Could not queue that song');
+      return null;
+    }
+  }
+
+  async function handleShuffleLiked() {
+    if (!adminLikes.length) return;
+    if (!roomId) {
+      setLobbyOpen(true);
+      return;
+    }
+    const pool = [...adminLikes];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const first = pool[0];
+    const resolvedFirst = await resolveLikedTrack(first);
+    if (resolvedFirst) {
+      handlePlayNow(resolvedFirst);
+      showToast(`Shuffling ${Math.min(pool.length, 10)} liked songs`);
+    }
+    for (const next of pool.slice(1, 10)) {
+      if (!next.videoId) continue; // Queue instantly for cached songs without slowing down UX
+      socketRef.current?.emit('queue:add', {
+        roomId,
+        track: {
+          videoId: next.videoId,
+          title: next.title,
+          author: next.author,
+          duration: next.duration,
+          thumbnail: next.thumbnail,
+        },
+      });
+    }
+  }
+
+  async function handleQueueAllLiked() {
+    if (!adminLikes.length) return;
+    if (!roomId) {
+      setLobbyOpen(true);
+      return;
+    }
+    const ready = adminLikes.filter((x) => Boolean(x.videoId)).slice(0, 20);
+    if (ready.length === 0) {
+      showToast('Tap a song once to load it from YouTube first');
+      return;
+    }
+    for (const next of ready) {
+      socketRef.current?.emit('queue:add', {
+        roomId,
+        track: {
+          videoId: next.videoId,
+          title: next.title,
+          author: next.author,
+          duration: next.duration,
+          thumbnail: next.thumbnail,
+        },
+      });
+    }
+    showToast(`Queued ${ready.length} liked songs`);
+  }
+
+  async function handleImportSpotify(url) {
+    try {
+      const token = localStorage.getItem('a2sync_admin_token') || '';
+      const res = await fetch('/api/admin/likes/import-spotify', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ url }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        return { ok: false, error: data?.error || 'Import failed.' };
+      }
+      if (Array.isArray(data.items)) {
+        setAdminLikes(data.items);
+        saveLocalLikesBackup(data.items);
+      }
+      showToast(`Imported ${data.imported} songs from Spotify`);
+      return { ok: true, imported: data.imported, playlistName: data.playlistName };
+    } catch {
+      return { ok: false, error: 'Network error while importing.' };
+    }
   }
 
   function showToast(text) {
@@ -536,6 +823,10 @@ export default function App() {
           selfId={self.id}
           participants={participants}
           adminUnlocked={adminState.unlocked}
+          isCurrentLiked={Boolean(
+            playback?.videoId && adminLikes.some((x) => x.videoId && x.videoId === playback.videoId)
+          )}
+          onToggleLike={handleToggleLike}
           queueCount={queue.length}
           radioMode={radioMode}
           crossfadeSec={crossfadeSec}
@@ -573,6 +864,14 @@ export default function App() {
           liveDuration={liveDuration}
           typingUsers={typingUsers}
           adminProfiles={adminState.profiles}
+          adminUnlocked={adminState.unlocked}
+          likedSongs={adminLikes}
+          onPlayLikedItem={handlePlayLikedItem}
+          onQueueLikedItem={handleQueueLikedItem}
+          onRemoveLike={handleRemoveLike}
+          onShuffleLiked={handleShuffleLiked}
+          onQueueAllLiked={handleQueueAllLiked}
+          onImportSpotify={handleImportSpotify}
           onSendMessage={handleSendMessage}
           onReactToMessage={handleReactToMessage}
           onTypingChange={handleTypingChange}

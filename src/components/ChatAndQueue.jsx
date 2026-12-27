@@ -5,12 +5,16 @@ import {
   AlignLeft,
   Send,
   Play,
+  Plus,
+  Shuffle,
   Trash2,
   Heart,
   CornerUpLeft,
   SmilePlus,
   X,
   Loader2,
+  Search,
+  Download,
 } from 'lucide-react';
 
 const MSG_REACTIONS = ['❤️', '😂', '🥺', '🔥', '✨'];
@@ -32,6 +36,14 @@ export default function ChatAndQueue({
   liveDuration,
   typingUsers,
   adminProfiles,
+  adminUnlocked = false,
+  likedSongs = [],
+  onPlayLikedItem,
+  onQueueLikedItem,
+  onRemoveLike,
+  onShuffleLiked,
+  onQueueAllLiked,
+  onImportSpotify,
   onSendMessage,
   onReactToMessage,
   onTypingChange,
@@ -49,6 +61,12 @@ export default function ChatAndQueue({
   const [lyricsFocusMode, setLyricsFocusMode] = useState(true);
   const [lyricOffset, setLyricOffset] = useState(0);
   const [smoothTime, setSmoothTime] = useState(0);
+  const [likeFilter, setLikeFilter] = useState('');
+  const [importOpen, setImportOpen] = useState(false);
+  const [spotifyUrl, setSpotifyUrl] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [importErr, setImportErr] = useState('');
+  const [resolvingId, setResolvingId] = useState(null);
   const timeAnchorRef = useRef({ time: 0, perf: performance.now() });
   const fetchedKeyRef = useRef({ videoId: null, dur: 0 });
 
@@ -105,6 +123,12 @@ export default function ChatAndQueue({
       holdIntervalRef.current = null;
     }
   }
+
+  useEffect(() => {
+    if (!adminUnlocked && tab === 'liked') {
+      setTab('chat');
+    }
+  }, [adminUnlocked, tab]);
 
   useEffect(() => {
     return () => {
@@ -327,6 +351,17 @@ export default function ChatAndQueue({
           Lyrics
           {lyricsState.synced && <span className="lyrics-dot" />}
         </button>
+        {adminUnlocked && (
+          <button
+            type="button"
+            className={`tab-btn ${tab === 'liked' ? 'tab-btn--active tab-btn--liked' : ''}`}
+            onClick={() => setTab('liked')}
+          >
+            <Heart size={13} fill={tab === 'liked' ? 'currentColor' : 'none'} />
+            Liked
+            {likedSongs.length > 0 && <span className="tab-badge tab-badge--liked">{likedSongs.length}</span>}
+          </button>
+        )}
       </div>
 
       {tab === 'chat' && (
@@ -563,6 +598,187 @@ export default function ChatAndQueue({
               </div>
             ))
           )}
+        </div>
+      )}
+
+      {tab === 'liked' && adminUnlocked && (
+        <div className="liked-panel">
+          <div className="liked-toolbar">
+            <div className="liked-search-box">
+              <Search size={13} color="#94a3b8" style={{ flexShrink: 0 }} />
+              <input
+                type="search"
+                value={likeFilter}
+                onChange={(e) => setLikeFilter(e.target.value)}
+                placeholder="Filter liked songs..."
+                aria-label="Filter liked songs"
+              />
+            </div>
+            <div className="liked-actions-row">
+              <button
+                type="button"
+                className="liked-action-pill liked-action-pill--primary"
+                onClick={() => onShuffleLiked?.()}
+                disabled={likedSongs.length === 0}
+                title="Shuffle play liked songs"
+              >
+                <Shuffle size={12} /> Shuffle
+              </button>
+              <button
+                type="button"
+                className="liked-action-pill"
+                onClick={() => onQueueAllLiked?.()}
+                disabled={likedSongs.length === 0}
+                title="Queue cached liked songs"
+              >
+                <Plus size={12} /> Queue
+              </button>
+              <button
+                type="button"
+                className={`liked-action-pill ${importOpen ? 'liked-action-pill--active' : ''}`}
+                onClick={() => {
+                  setImportErr('');
+                  setImportOpen((v) => !v);
+                }}
+                title="Import public Spotify playlist"
+              >
+                <Download size={12} /> Spotify
+              </button>
+            </div>
+
+            {importOpen && (
+              <form
+                className="liked-import-form"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!spotifyUrl.trim() || importing) return;
+                  setImporting(true);
+                  setImportErr('');
+                  const res = await onImportSpotify?.(spotifyUrl.trim());
+                  setImporting(false);
+                  if (res?.ok) {
+                    setSpotifyUrl('');
+                    setImportOpen(false);
+                  } else {
+                    setImportErr(res?.error || 'Could not import playlist.');
+                  }
+                }}
+              >
+                <input
+                  type="url"
+                  value={spotifyUrl}
+                  onChange={(e) => {
+                    setSpotifyUrl(e.target.value);
+                    if (importErr) setImportErr('');
+                  }}
+                  placeholder="https://open.spotify.com/playlist/..."
+                  required
+                />
+                <button type="submit" disabled={importing}>
+                  {importing ? <Loader2 size={13} className="spin" /> : 'Import'}
+                </button>
+                {importErr && <div className="liked-import-err">{importErr}</div>}
+              </form>
+            )}
+          </div>
+
+          <div className="liked-list">
+            {(() => {
+              const q = likeFilter.trim().toLowerCase();
+              const filtered = q
+                ? likedSongs.filter(
+                    (s) =>
+                      s.title?.toLowerCase().includes(q) || s.author?.toLowerCase().includes(q)
+                  )
+                : likedSongs;
+
+              if (filtered.length === 0) {
+                return (
+                  <div className="queue-empty">
+                    <Heart size={26} color="#fb7185" fill="rgba(251, 113, 133, 0.16)" />
+                    <div>{likedSongs.length === 0 ? 'No liked songs yet' : 'No matches found'}</div>
+                    <div style={{ fontSize: 11.5, color: '#64748b', maxWidth: 230 }}>
+                      {likedSongs.length === 0
+                        ? 'Tap the heart next to any song or paste a Spotify playlist link above.'
+                        : 'Try a different song or artist name.'}
+                    </div>
+                  </div>
+                );
+              }
+
+              return filtered.map((item) => {
+                const isBusy = resolvingId === item.id;
+                const isCurrent = Boolean(item.videoId && playback?.videoId === item.videoId);
+                return (
+                  <div
+                    className={`queue-item liked-item ${isCurrent ? 'liked-item--playing' : ''}`}
+                    key={item.id}
+                  >
+                    {item.thumbnail ? (
+                      <img src={item.thumbnail} alt={item.title} loading="lazy" />
+                    ) : (
+                      <div className="liked-thumb-fallback">
+                        <Heart size={14} fill="currentColor" />
+                      </div>
+                    )}
+                    <div className="queue-item-meta">
+                      <div className="queue-item-title">{item.title}</div>
+                      <div className="queue-item-sub">
+                        {item.author}
+                        {item.duration ? ` • ${item.duration}` : ''}
+                      </div>
+                    </div>
+                    <div className="liked-item-actions">
+                      <button
+                        type="button"
+                        className="ctrl-btn"
+                        style={{ width: 28, height: 28 }}
+                        disabled={isBusy}
+                        onClick={async () => {
+                          setResolvingId(item.id);
+                          await onPlayLikedItem?.(item);
+                          setResolvingId(null);
+                        }}
+                        title="Play now"
+                        aria-label="Play liked song"
+                      >
+                        {isBusy ? (
+                          <Loader2 size={11} className="spin" />
+                        ) : (
+                          <Play size={11} fill="currentColor" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="ctrl-btn"
+                        style={{ width: 28, height: 28 }}
+                        disabled={isBusy}
+                        onClick={async () => {
+                          setResolvingId(item.id);
+                          await onQueueLikedItem?.(item);
+                          setResolvingId(null);
+                        }}
+                        title="Add to queue"
+                        aria-label="Queue liked song"
+                      >
+                        <Plus size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="ctrl-btn"
+                        style={{ width: 28, height: 28 }}
+                        onClick={() => onRemoveLike?.(item)}
+                        title="Remove from Liked Songs"
+                        aria-label="Remove liked song"
+                      >
+                        <Trash2 size={11} color="#fb7185" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              });
+            })()}
+          </div>
         </div>
       )}
 

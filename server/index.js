@@ -1363,6 +1363,256 @@ app.get('/api/admin/stats', requireAdmin, (_req, res) => {
 });
 
 // ---------------------------------------------------------------------------
+// Admin-Only Liked Songs (dual persistence: server JSON + browser backup)
+// ---------------------------------------------------------------------------
+const ADMIN_LIKES_DIR = path.join(__dirname, '..', 'data');
+const ADMIN_LIKES_FILE = path.join(ADMIN_LIKES_DIR, 'admin-likes.json');
+const MAX_ADMIN_LIKES = 500;
+
+function formatMsDuration(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  const totalSec = Math.round(n / 1000);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+function normalizeLikedItem(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const title = String(raw.title || '').trim().slice(0, 140);
+  if (!title) return null;
+  const author = String(raw.author || '').replace(/\u00a0/g, ' ').trim().slice(0, 100) || 'Music';
+  const rawVid = String(raw.videoId || '').trim();
+  const videoId = /^[a-zA-Z0-9_-]{11}$/.test(rawVid) ? rawVid : '';
+  const rawThumb = String(raw.thumbnail || '').trim();
+  const thumbnail =
+    rawThumb && /^https:\/\//i.test(rawThumb)
+      ? rawThumb.slice(0, 300)
+      : videoId
+      ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
+      : '';
+  const duration = String(raw.duration || '').trim().slice(0, 20);
+  const source = raw.source === 'spotify' ? 'spotify' : 'youtube';
+  const normKey = videoId
+    ? `yt:${videoId}`
+    : `sp:${title.toLowerCase().replace(/[^a-z0-9]+/g, '')}:${author.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 24)}`;
+  const id = String(raw.id || '').trim().slice(0, 80) || makeId('lk');
+  const addedAt = Number.isFinite(Number(raw.addedAt)) ? Number(raw.addedAt) : Date.now();
+  return { id, normKey, videoId, title, author, duration, thumbnail, source, addedAt };
+}
+
+function loadAdminLikes() {
+  try {
+    if (!fs.existsSync(ADMIN_LIKES_FILE)) return [];
+    const parsed = JSON.parse(fs.readFileSync(ADMIN_LIKES_FILE, 'utf8'));
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(normalizeLikedItem).filter(Boolean).slice(0, MAX_ADMIN_LIKES);
+  } catch {
+    return [];
+  }
+}
+
+let adminLikes = loadAdminLikes();
+
+function saveAdminLikes() {
+  try {
+    if (!fs.existsSync(ADMIN_LIKES_DIR)) {
+      fs.mkdirSync(ADMIN_LIKES_DIR, { recursive: true });
+    }
+    const tmp = `${ADMIN_LIKES_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(adminLikes, null, 2), 'utf8');
+    fs.renameSync(tmp, ADMIN_LIKES_FILE);
+  } catch {
+    // Ephemeral FS fallback keeps in-memory list alive + browser localStorage mirrors it
+  }
+}
+
+function extractSpotifyPlaylistId(rawUrl) {
+  const text = String(rawUrl || '').trim();
+  const match = text.match(/open\.spotify\.com\/(?:embed\/)?playlist\/([a-zA-Z0-9]{15,30})/);
+  if (match && match[1]) return match[1];
+  if (/^[a-zA-Z0-9]{22}$/.test(text)) return text;
+  return null;
+}
+
+app.get('/api/admin/likes', requireAdmin, (_req, res) => {
+  res.json({ ok: true, items: adminLikes });
+});
+
+app.post('/api/admin/likes/toggle', requireAdmin, (req, res) => {
+  const item = normalizeLikedItem({
+    ...(req.body?.track || {}),
+    source: req.body?.track?.source || 'youtube',
+  });
+  if (!item) {
+    return res.status(400).json({ ok: false, error: 'Invalid song details.' });
+  }
+  const existingIdx = adminLikes.findIndex(
+    (x) => (item.videoId && x.videoId === item.videoId) || x.normKey === item.normKey
+  );
+  let liked = false;
+  if (existingIdx !== -1) {
+    adminLikes.splice(existingIdx, 1);
+    liked = false;
+  } else {
+    adminLikes.unshift(item);
+    if (adminLikes.length > MAX_ADMIN_LIKES) adminLikes.length = MAX_ADMIN_LIKES;
+    liked = true;
+  }
+  saveAdminLikes();
+  res.json({ ok: true, liked, items: adminLikes });
+});
+
+app.post('/api/admin/likes/remove', requireAdmin, (req, res) => {
+  const id = String(req.body?.id || '').trim();
+  const videoId = String(req.body?.videoId || '').trim();
+  if (!id && !videoId) {
+    return res.status(400).json({ ok: false, error: 'Missing song id.' });
+  }
+  adminLikes = adminLikes.filter((x) => {
+    if (id && x.id === id) return false;
+    if (videoId && x.videoId === videoId) return false;
+    return true;
+  });
+  saveAdminLikes();
+  res.json({ ok: true, items: adminLikes });
+});
+
+app.post('/api/admin/likes/update', requireAdmin, (req, res) => {
+  const id = String(req.body?.id || '').trim();
+  const videoId = String(req.body?.videoId || '').trim();
+  if (!id || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+    return res.status(400).json({ ok: false, error: 'Invalid update payload.' });
+  }
+  const target = adminLikes.find((x) => x.id === id);
+  if (target) {
+    target.videoId = videoId;
+    const thumb = String(req.body?.thumbnail || '').trim();
+    if (/^https:\/\//i.test(thumb)) {
+      target.thumbnail = thumb.slice(0, 300);
+    } else if (!target.thumbnail) {
+      target.thumbnail = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+    }
+    if (req.body?.duration) {
+      target.duration = String(req.body.duration).trim().slice(0, 20);
+    }
+    saveAdminLikes();
+  }
+  res.json({ ok: true, items: adminLikes });
+});
+
+app.post('/api/admin/likes/sync', requireAdmin, (req, res) => {
+  const incoming = Array.isArray(req.body?.items) ? req.body.items : [];
+  if (incoming.length === 0) {
+    return res.json({ ok: true, items: adminLikes });
+  }
+  const seenKeys = new Set(adminLikes.map((x) => x.normKey));
+  const seenVids = new Set(adminLikes.map((x) => x.videoId).filter(Boolean));
+  let added = 0;
+  for (const raw of incoming) {
+    const clean = normalizeLikedItem(raw);
+    if (!clean) continue;
+    if (clean.videoId && seenVids.has(clean.videoId)) continue;
+    if (seenKeys.has(clean.normKey)) continue;
+    adminLikes.push(clean);
+    seenKeys.add(clean.normKey);
+    if (clean.videoId) seenVids.add(clean.videoId);
+    added += 1;
+    if (adminLikes.length >= MAX_ADMIN_LIKES) break;
+  }
+  if (added > 0) saveAdminLikes();
+  res.json({ ok: true, added, items: adminLikes });
+});
+
+app.post('/api/admin/likes/import-spotify', requireAdmin, async (req, res) => {
+  const playlistId = extractSpotifyPlaylistId(req.body?.url);
+  if (!playlistId) {
+    return res.status(400).json({
+      ok: false,
+      error: 'Paste a valid public Spotify playlist link (open.spotify.com/playlist/...).',
+    });
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 9000);
+  try {
+    const embedUrl = `https://open.spotify.com/embed/playlist/${playlistId}`;
+    const response = await fetch(embedUrl, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      },
+    });
+    if (!response.ok) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Could not read that Spotify playlist. Make sure it is public.',
+      });
+    }
+    const html = await response.text();
+    const markerIdx = html.indexOf('__NEXT_DATA__');
+    if (markerIdx === -1) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Spotify returned no track data for that link.',
+      });
+    }
+    const jsonStart = html.indexOf('>', markerIdx) + 1;
+    const jsonEnd = html.indexOf('</script>', jsonStart);
+    const data = JSON.parse(html.slice(jsonStart, jsonEnd));
+    const entity = data?.props?.pageProps?.state?.data?.entity || {};
+    const trackList = Array.isArray(entity.trackList) ? entity.trackList : [];
+    const coverSources = entity.visualIdentity?.image || [];
+    const fallbackThumb = coverSources[0]?.url || '';
+    const playlistName = String(entity.name || 'Spotify Playlist').slice(0, 80);
+
+    if (trackList.length === 0) {
+      return res.status(400).json({
+        ok: false,
+        error: 'No songs found in that playlist (is it empty or private?).',
+      });
+    }
+
+    const seenKeys = new Set(adminLikes.map((x) => x.normKey));
+    const newItems = [];
+    for (const t of trackList) {
+      const title = String(t?.title || '').trim();
+      const author = String(t?.subtitle || '').replace(/\u00a0/g, ' ').trim();
+      if (!title) continue;
+      const item = normalizeLikedItem({
+        title,
+        author,
+        duration: formatMsDuration(t?.duration),
+        thumbnail: fallbackThumb,
+        source: 'spotify',
+        addedAt: Date.now(),
+      });
+      if (!item || seenKeys.has(item.normKey)) continue;
+      seenKeys.add(item.normKey);
+      newItems.push(item);
+    }
+
+    adminLikes = [...newItems, ...adminLikes].slice(0, MAX_ADMIN_LIKES);
+    saveAdminLikes();
+    res.json({
+      ok: true,
+      playlistName,
+      imported: newItems.length,
+      totalFound: trackList.length,
+      items: adminLikes,
+    });
+  } catch {
+    res.status(500).json({
+      ok: false,
+      error: 'Could not reach Spotify right now. Try again in a moment.',
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+});
+
+// ---------------------------------------------------------------------------
 // REST API
 // ---------------------------------------------------------------------------
 app.get('/api/health', (_req, res) => {

@@ -71,6 +71,8 @@ export default function PlayerStage({
   selfId,
   participants,
   adminUnlocked,
+  isCurrentLiked = false,
+  onToggleLike,
   queueCount,
   radioMode,
   crossfadeSec = 6,
@@ -1269,7 +1271,20 @@ export default function PlayerStage({
             <div className="player-bar">
               <div className="player-bar-top">
                 <div className="now-playing-meta">
-                  <div className="now-playing-title">{playback.title}</div>
+                  <div className="now-playing-title-row">
+                    <div className="now-playing-title">{playback.title}</div>
+                    {adminUnlocked && isYouTube && (
+                      <button
+                        type="button"
+                        className={`like-track-btn ${isCurrentLiked ? 'like-track-btn--active' : ''}`}
+                        onClick={() => onToggleLike?.(playback)}
+                        title={isCurrentLiked ? 'Remove from Liked Songs' : 'Save to Liked Songs'}
+                        aria-label={isCurrentLiked ? 'Remove from Liked Songs' : 'Save to Liked Songs'}
+                      >
+                        <Heart size={15} fill={isCurrentLiked ? 'currentColor' : 'none'} />
+                      </button>
+                    )}
+                  </div>
                   <div className="now-playing-sub">
                     <span>{playback.author}</span>
                     <span>•</span>
