@@ -1042,34 +1042,110 @@ function recordHistory(room, videoId) {
   room.history = [videoId, ...(room.history || []).filter((id) => id !== videoId)].slice(0, 30);
 }
 
+async function fetchYouTubeRadioMix(videoId) {
+  if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return [];
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const res = await fetch('https://www.youtube.com/youtubei/v1/next?prettyPrint=false', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: 'WEB',
+            clientVersion: '2.20250101.01.00',
+            hl: 'en',
+            gl: 'IN',
+          },
+        },
+        videoId,
+        playlistId: `RD${videoId}`,
+      }),
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const items =
+      data?.contents?.twoColumnWatchNextResults?.playlist?.playlist?.contents || [];
+    const results = [];
+    for (const entry of items) {
+      const v = entry?.playlistPanelVideoRenderer;
+      if (!v || !v.videoId) continue;
+      const title =
+        v.title?.simpleText ||
+        v.title?.runs?.map((r) => r.text).join('') ||
+        'YouTube Video';
+      const author =
+        v.shortBylineText?.runs?.map((r) => r.text).join('') ||
+        v.longBylineText?.runs?.map((r) => r.text).join('') ||
+        'YouTube';
+      const duration = v.lengthText?.simpleText || '';
+      const thumbs = v.thumbnail?.thumbnails || [];
+      const thumbnail =
+        thumbs[thumbs.length - 1]?.url || `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`;
+      results.push({
+        sourceType: 'youtube',
+        videoId: v.videoId,
+        mediaUrl: '',
+        title,
+        author,
+        duration,
+        thumbnail,
+      });
+    }
+    return results;
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchSimilarTrack(playback, history = []) {
-  const { title, author } = cleanSongQuery(playback?.title, playback?.author);
   const blocked = new Set([...history, playback?.videoId].filter(Boolean));
+  const noiseRegex = /jukebox|mashup|1 hour|2 hour|nonstop|non-stop|full album|playlist|compilation/i;
+
+  // 1) Primary: Real YouTube RD<videoId> Radio Mix (Spotify/YT-Music-exact vibe match!)
+  if (playback?.videoId && (!playback.sourceType || playback.sourceType === 'youtube')) {
+    const mixItems = await fetchYouTubeRadioMix(playback.videoId);
+    const exactVibe = mixItems.find(
+      (it) => it.videoId && !blocked.has(it.videoId) && !noiseRegex.test(it.title)
+    );
+    if (exactVibe) return exactVibe;
+    const anyMix = mixItems.find((it) => it.videoId && !blocked.has(it.videoId));
+    if (anyMix) return anyMix;
+  }
+
+  // 2) Fallback: smart Innertube keyword search matching current song/artist
+  const { title, author } = cleanSongQuery(playback?.title, playback?.author);
   const queries = [
-    title ? `${title} romantic song mix` : '',
-    author && author.length < 30 ? `${author} romantic songs` : '',
-    'Arijit Singh romantic songs',
-    'Hindi lofi romantic songs',
+    title ? `${title} mix` : '',
+    author && author.length < 30 ? `${author} songs` : '',
+    'trending songs',
   ].filter(Boolean);
 
   for (const q of queries) {
     try {
       const items = await searchYouTubeInnertube(q);
       const pick = items.find(
-        (it) =>
-          it.videoId &&
-          !blocked.has(it.videoId) &&
-          !/jukebox|mashup|1 hour|2 hour|nonstop|playlist/i.test(it.title)
+        (it) => it.videoId && !blocked.has(it.videoId) && !noiseRegex.test(it.title)
       );
-      if (pick) return pick;
+      if (pick) return { sourceType: 'youtube', mediaUrl: '', ...pick };
       const fallbackPick = items.find((it) => it.videoId && !blocked.has(it.videoId));
-      if (fallbackPick) return fallbackPick;
+      if (fallbackPick) return { sourceType: 'youtube', mediaUrl: '', ...fallbackPick };
     } catch {
       // Try next query
     }
   }
 
-  return CURATED_FALLBACK_TRACKS.find((t) => !blocked.has(t.videoId)) || CURATED_FALLBACK_TRACKS[0];
+  const fb = CURATED_FALLBACK_TRACKS.find((t) => !blocked.has(t.videoId)) || CURATED_FALLBACK_TRACKS[0];
+  return { sourceType: 'youtube', mediaUrl: '', ...fb };
 }
 
 // Cleanup idle empty rooms + enforce synced sleep timers
@@ -1665,12 +1741,14 @@ io.on('connection', (socket) => {
         forceSeek: true,
       });
       pushSystemMessage(room, `Up next: "${next.title}"`);
-    } else if (room.radioMode && room.playback.videoId) {
+    } else if (room.radioMode && room.playback.videoId && (!room.playback.sourceType || room.playback.sourceType === 'youtube')) {
       const prevPlayback = { ...room.playback };
       const radioTrack = await fetchSimilarTrack(prevPlayback, room.history || []);
       if (radioTrack && room.playback.videoId === prevPlayback.videoId) {
         recordHistory(room, radioTrack.videoId);
         room.playback = {
+          sourceType: 'youtube',
+          mediaUrl: '',
           ...radioTrack,
           isPlaying: true,
           currentTime: 0,
