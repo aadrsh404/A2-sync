@@ -65,6 +65,8 @@ export default function App() {
   const [liveDuration, setLiveDuration] = useState(0);
   const [queue, setQueue] = useState([]);
   const [radioMode, setRadioMode] = useState(true);
+  const [crossfadeSec, setCrossfadeSec] = useState(6);
+  const [nextPreview, setNextPreview] = useState(null);
   const [sleepEndsAt, setSleepEndsAt] = useState(null);
   const [ambientLight, setAmbientLight] = useState(true);
   const [messages, setMessages] = useState([]);
@@ -224,6 +226,8 @@ export default function App() {
       setPlaybackVersion((v) => v + 1);
       setQueue(room.queue || []);
       setRadioMode(room.radioMode !== false);
+      setCrossfadeSec(typeof room.crossfadeSec === 'number' ? room.crossfadeSec : 6);
+      setNextPreview(null);
       setSleepEndsAt(room.sleepEndsAt || null);
       setMessages(room.messages || []);
       setTypingMap({});
@@ -239,31 +243,39 @@ export default function App() {
     });
 
     socket.on('room:participants', (list) => setParticipants(list || []));
-    socket.on('room:settings', ({ radioMode: nextRadio }) => {
+    socket.on('room:settings', ({ radioMode: nextRadio, crossfadeSec: nextCrossfade }) => {
       if (typeof nextRadio === 'boolean') setRadioMode(nextRadio);
+      if (typeof nextCrossfade === 'number') setCrossfadeSec(nextCrossfade);
+    });
+    socket.on('player:nextPreview', (data) => {
+      if (data?.forVideoId) {
+        setNextPreview(data?.track?.videoId ? data : null);
+      }
     });
     socket.on('sleep:updated', ({ sleepEndsAt: nextSleep }) => {
       setSleepEndsAt(nextSleep || null);
     });
     socket.on('room:error', (err) => showToast(err?.message || 'Room error'));
 
-    socket.on('player:state', ({ playback: nextPlayback, forceSeek, reason, actorId }) => {
+    socket.on('player:state', ({ playback: nextPlayback, forceSeek, reason, actorId, crossfade }) => {
       if (!nextPlayback) return;
       if (reason === 'auto-next' || reason === 'radio-next') {
         showToast(
-          `${reason === 'radio-next' ? 'Radio' : 'Up next'}: ${String(nextPlayback.title || '').slice(0, 34)}`
+          `${crossfade ? 'Crossfade • ' : ''}${reason === 'radio-next' ? 'Radio' : 'Up next'}: ${String(nextPlayback.title || '').slice(0, 32)}`
         );
       }
       setPlayback((prev) => {
         if (prev.videoId !== nextPlayback.videoId) {
           setLiveDuration(0);
           setLiveTime(0);
+          setNextPreview((np) => (np?.forVideoId === nextPlayback.videoId ? np : null));
         }
         return {
           ...nextPlayback,
           _forceSeek: Boolean(forceSeek),
           _reason: reason || '',
           _actorId: actorId || '',
+          _crossfade: Boolean(crossfade),
         };
       });
       setPlaybackVersion((v) => v + 1);
@@ -391,10 +403,29 @@ export default function App() {
     });
   }
 
-  function handleEndedEmit(videoId) {
+  function handleEndedEmit(videoId, opts = {}) {
     const rid = roomIdRef.current;
     if (!rid) return;
-    socketRef.current?.emit('player:ended', { roomId: rid, videoId });
+    socketRef.current?.emit('player:ended', {
+      roomId: rid,
+      videoId,
+      transition: opts?.transition || '',
+    });
+  }
+
+  function handleSetCrossfade(seconds) {
+    const sec = Number(seconds) || 0;
+    if (!roomId) {
+      setCrossfadeSec(sec);
+      return;
+    }
+    socketRef.current?.emit('room:crossfade', { roomId, seconds: sec });
+  }
+
+  function handlePrefetchNext(forVideoId) {
+    const rid = roomIdRef.current;
+    if (!rid || !forVideoId) return;
+    socketRef.current?.emit('queue:prefetchNext', { roomId: rid, forVideoId });
   }
 
   function handleNextEmit() {
@@ -507,6 +538,8 @@ export default function App() {
           adminUnlocked={adminState.unlocked}
           queueCount={queue.length}
           radioMode={radioMode}
+          crossfadeSec={crossfadeSec}
+          nextPreview={nextPreview}
           sleepEndsAt={sleepEndsAt}
           ambientLight={ambientLight}
           vibeMode={vibeMode}
@@ -518,6 +551,8 @@ export default function App() {
           onEndedEmit={handleEndedEmit}
           onNextEmit={handleNextEmit}
           onToggleRadio={handleToggleRadio}
+          onSetCrossfade={handleSetCrossfade}
+          onPrefetchNext={handlePrefetchNext}
           onSetSleepTimer={handleSetSleepTimer}
           onToggleAmbient={() => setAmbientLight((v) => !v)}
           onResync={handleResync}

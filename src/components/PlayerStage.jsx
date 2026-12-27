@@ -10,6 +10,7 @@ import {
   Music2,
   Moon,
   Radio,
+  Shuffle,
   Sun,
 } from 'lucide-react';
 import { formatTime, getThumbnailUrl, loadYouTubeAPI } from '../lib/youtube';
@@ -56,6 +57,12 @@ const STARTER_VIBES = [
 
 const QUICK_REACTIONS = ['❤️', '🔥', '🥹', '🎧', '✨'];
 const SLEEP_OPTIONS = [15, 30, 60];
+const CROSSFADE_OPTIONS = [0, 3, 6, 8];
+const IS_IOS =
+  typeof navigator !== 'undefined' &&
+  (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+const CAN_CROSSFADE_AUDIO = !IS_IOS;
 
 export default function PlayerStage({
   playback,
@@ -66,6 +73,8 @@ export default function PlayerStage({
   adminUnlocked,
   queueCount,
   radioMode,
+  crossfadeSec = 6,
+  nextPreview = null,
   sleepEndsAt,
   ambientLight,
   vibeMode,
@@ -77,6 +86,8 @@ export default function PlayerStage({
   onEndedEmit,
   onNextEmit,
   onToggleRadio,
+  onSetCrossfade,
+  onPrefetchNext,
   onSetSleepTimer,
   onToggleAmbient,
   onResync,
@@ -88,16 +99,24 @@ export default function PlayerStage({
   onDurationChange,
 }) {
   const hostRef = useRef(null);
+  const hostRefB = useRef(null);
   const videoElRef = useRef(null);
   const embedRef = useRef(null);
   const hlsRef = useRef(null);
+  const playersRef = useRef([null, null]);
+  const readyDecksRef = useRef([false, false]);
+  const activeDeckRef = useRef(0);
   const playerRef = useRef(null);
   const readyRef = useRef(false);
   const suppressEmitRef = useRef(false);
   const currentVideoIdRef = useRef(null);
   const playbackRef = useRef(playback);
   const clockOffsetRef = useRef(clockOffset);
-  const callbacksRef = useRef({ onPlayEmit, onPauseEmit, onEndedEmit });
+  const crossfadeSecRef = useRef(crossfadeSec);
+  const nextPreviewRef = useRef(nextPreview);
+  const queueCountRef = useRef(queueCount);
+  const radioModeRef = useRef(radioMode);
+  const callbacksRef = useRef({ onPlayEmit, onPauseEmit, onEndedEmit, onPrefetchNext });
   const unlockTimerRef = useRef(null);
   const autoPlayRetryRef = useRef(null);
   const suppressTimerRef = useRef(null);
@@ -106,9 +125,20 @@ export default function PlayerStage({
   const unstickCountRef = useRef(0);
   const stallStartedAtRef = useRef(null);
   const lastObservedTimeRef = useRef(-1);
+  const crossfadeIntervalRef = useRef(null);
+  const crossfadingRef = useRef(false);
+  const crossfadeTargetRef = useRef(null);
+  const cuedDeckVideoRef = useRef(null);
+  const prefetchRequestedForRef = useRef(null);
+  const visualDissolveTimerRef = useRef(null);
   const sleepMenuRef = useRef(null);
+  const crossfadeMenuRef = useRef(null);
 
-  callbacksRef.current = { onPlayEmit, onPauseEmit, onEndedEmit };
+  callbacksRef.current = { onPlayEmit, onPauseEmit, onEndedEmit, onPrefetchNext };
+  crossfadeSecRef.current = crossfadeSec;
+  nextPreviewRef.current = nextPreview;
+  queueCountRef.current = queueCount;
+  radioModeRef.current = radioMode;
 
   const [playerReady, setPlayerReady] = useState(false);
   const [localTime, setLocalTime] = useState(0);
@@ -116,7 +146,12 @@ export default function PlayerStage({
   const [isDragging, setIsDragging] = useState(false);
   const [localPlaying, setLocalPlaying] = useState(false);
   const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
+  const [crossfadeMenuOpen, setCrossfadeMenuOpen] = useState(false);
   const [sleepRemaining, setSleepRemaining] = useState(0);
+  const [activeDeckIdx, setActiveDeckIdx] = useState(0);
+  const [deckOpacities, setDeckOpacities] = useState([1, 0]);
+  const [isCrossfading, setIsCrossfading] = useState(false);
+  const [visualDissolve, setVisualDissolve] = useState(false);
 
   playbackRef.current = playback;
   clockOffsetRef.current = clockOffset;
@@ -277,10 +312,159 @@ export default function PlayerStage({
     }, 350);
   }
 
+  function triggerVisualDissolve(durationMs = 950) {
+    if (visualDissolveTimerRef.current) {
+      clearTimeout(visualDissolveTimerRef.current);
+    }
+    setVisualDissolve(true);
+    visualDissolveTimerRef.current = setTimeout(() => {
+      setVisualDissolve(false);
+      visualDissolveTimerRef.current = null;
+    }, durationMs);
+  }
+
+  function finishCrossfadeEarly() {
+    if (crossfadeIntervalRef.current) {
+      clearInterval(crossfadeIntervalRef.current);
+      crossfadeIntervalRef.current = null;
+    }
+    const activeIdx = activeDeckRef.current;
+    const standbyIdx = activeIdx === 0 ? 1 : 0;
+    const activePlayer = playersRef.current[activeIdx];
+    const standbyPlayer = playersRef.current[standbyIdx];
+
+    if (crossfadingRef.current || standbyPlayer) {
+      try {
+        activePlayer?.setVolume?.(100);
+      } catch {
+        // Ignore
+      }
+      if (standbyPlayer && crossfadingRef.current) {
+        try {
+          standbyPlayer.pauseVideo?.();
+          standbyPlayer.setVolume?.(100);
+        } catch {
+          // Ignore
+        }
+      }
+    }
+    crossfadingRef.current = false;
+    crossfadeTargetRef.current = null;
+    setIsCrossfading(false);
+    setDeckOpacities(activeIdx === 0 ? [1, 0] : [0, 1]);
+  }
+
+  function startDesktopCrossfade(nextTrack, currentVideoId) {
+    if (!CAN_CROSSFADE_AUDIO || !nextTrack?.videoId || crossfadingRef.current) return false;
+    const outIdx = activeDeckRef.current;
+    const inIdx = outIdx === 0 ? 1 : 0;
+    const outPlayer = playersRef.current[outIdx];
+    const inPlayer = playersRef.current[inIdx];
+
+    if (!outPlayer || !inPlayer || !readyDecksRef.current[inIdx]) {
+      return false;
+    }
+
+    crossfadingRef.current = true;
+    crossfadeTargetRef.current = nextTrack.videoId;
+    setIsCrossfading(true);
+    suppressEventsFor(1000);
+    clearAutoPlayRetries();
+
+    try {
+      inPlayer.setVolume?.(0);
+      inPlayer.unMute?.();
+      if (cuedDeckVideoRef.current === nextTrack.videoId) {
+        inPlayer.seekTo?.(0, true);
+        inPlayer.playVideo?.();
+      } else {
+        inPlayer.loadVideoById({ videoId: nextTrack.videoId, startSeconds: 0 });
+      }
+    } catch {
+      crossfadingRef.current = false;
+      crossfadeTargetRef.current = null;
+      setIsCrossfading(false);
+      return false;
+    }
+
+    cuedDeckVideoRef.current = null;
+    activeDeckRef.current = inIdx;
+    setActiveDeckIdx(inIdx);
+    playerRef.current = inPlayer;
+    readyRef.current = Boolean(readyDecksRef.current[inIdx]);
+    currentVideoIdRef.current = nextTrack.videoId;
+    setLocalTime(0);
+    onTimeTick?.(0);
+
+    // Emit early transition so partner/server advances in sync with our crossfade start
+    callbacksRef.current.onEndedEmit?.(currentVideoId, { transition: 'crossfade' });
+
+    const fadeDurationMs = Math.max(2500, Number(crossfadeSecRef.current || 6) * 1000);
+    const createdAt = Date.now();
+    let fadeStartedAt = null;
+
+    if (crossfadeIntervalRef.current) clearInterval(crossfadeIntervalRef.current);
+    crossfadeIntervalRef.current = setInterval(() => {
+      if (!crossfadingRef.current) {
+        clearInterval(crossfadeIntervalRef.current);
+        crossfadeIntervalRef.current = null;
+        return;
+      }
+
+      const now = Date.now();
+      let inState = -1;
+      try {
+        inState = inPlayer.getPlayerState?.();
+      } catch {
+        inState = -1;
+      }
+
+      // Wait briefly (up to 1.4s) for incoming deck to actually start PLAYING before dimming outgoing deck
+      if (fadeStartedAt === null) {
+        if (inState === 1 || now - createdAt >= 1400) {
+          fadeStartedAt = now;
+        } else {
+          if (inState === 5 || inState === -1) {
+            try {
+              inPlayer.playVideo?.();
+            } catch {
+              // Ignore
+            }
+          }
+          return;
+        }
+      }
+
+      const p = Math.min(1, (now - fadeStartedAt) / fadeDurationMs);
+      // Equal-power cosine/sine crossfade curve (sounds smoother & fuller than linear)
+      const outVol = Math.round(Math.cos(p * (Math.PI / 2)) * 100);
+      const inVol = Math.round(Math.sin(p * (Math.PI / 2)) * 100);
+
+      try {
+        outPlayer.setVolume?.(outVol);
+        inPlayer.setVolume?.(inVol);
+      } catch {
+        // Ignore
+      }
+      setDeckOpacities(
+        inIdx === 0 ? [inVol / 100, outVol / 100] : [outVol / 100, inVol / 100]
+      );
+
+      if (p >= 1) {
+        finishCrossfadeEarly();
+      }
+    }, 50);
+
+    return true;
+  }
+
   useEffect(() => {
     function handleOutside(e) {
       if (sleepMenuRef.current && !sleepMenuRef.current.contains(e.target)) {
         setSleepMenuOpen(false);
+      }
+      if (crossfadeMenuRef.current && !crossfadeMenuRef.current.contains(e.target)) {
+        setCrossfadeMenuOpen(false);
       }
     }
     document.addEventListener('mousedown', handleOutside);
@@ -330,6 +514,26 @@ export default function PlayerStage({
     // Never jump-back seek the sender's own player when their own play/pause/seek echoes back
     if (isSelfEcho) return;
 
+    // If Desktop is ALREADY actively crossfading into this exact incoming song, keep rolling smoothly!
+    if (
+      crossfadingRef.current &&
+      crossfadeTargetRef.current &&
+      crossfadeTargetRef.current === pb.videoId &&
+      pb.isPlaying
+    ) {
+      return;
+    }
+
+    // Cancel any active crossfade if user pauses, skips, or switches to a different track
+    if (crossfadingRef.current && (!pb.isPlaying || crossfadeTargetRef.current !== pb.videoId)) {
+      finishCrossfadeEarly();
+    }
+
+    // Show subtle visual cross-dissolve when a room transition switches tracks
+    if (!sameVideo && pb._crossfade && !CAN_CROSSFADE_AUDIO) {
+      triggerVisualDissolve(950);
+    }
+
     suppressEventsFor(450);
 
     const isFreshStart =
@@ -343,7 +547,12 @@ export default function PlayerStage({
 
     if (!sameVideo) {
       currentVideoIdRef.current = pb.videoId;
+      prefetchRequestedForRef.current = null;
+      if (cuedDeckVideoRef.current === pb.videoId) {
+        cuedDeckVideoRef.current = null;
+      }
       try {
+        player.setVolume?.(100);
         if (pb.isPlaying) {
           player.loadVideoById({ videoId: pb.videoId, startSeconds: safeStart });
         } else {
@@ -387,94 +596,128 @@ export default function PlayerStage({
 
   useEffect(() => {
     let mounted = true;
-    loadYouTubeAPI()
-      .then((YT) => {
-        if (!mounted || !hostRef.current) return;
-        playerRef.current = new YT.Player(hostRef.current, {
-          host: 'https://www.youtube-nocookie.com',
-          width: '100%',
-          height: '100%',
-          playerVars: {
-            playsinline: 1,
-            enablejsapi: 1,
-            rel: 0,
-            modestbranding: 1,
-            origin: window.location.origin,
-            iv_load_policy: 3,
-            controls: 1,
-          },
-          events: {
-            onReady: () => {
-              if (!mounted) return;
+
+    function createDeck(YT, deckIdx, el) {
+      if (!el) return null;
+      return new YT.Player(el, {
+        host: 'https://www.youtube-nocookie.com',
+        width: '100%',
+        height: '100%',
+        playerVars: {
+          playsinline: 1,
+          enablejsapi: 1,
+          rel: 0,
+          modestbranding: 1,
+          origin: window.location.origin,
+          iv_load_policy: 3,
+          controls: 1,
+        },
+        events: {
+          onReady: () => {
+            if (!mounted) return;
+            readyDecksRef.current[deckIdx] = true;
+            if (deckIdx === activeDeckRef.current) {
               readyRef.current = true;
+              playerRef.current = playersRef.current[deckIdx];
               setPlayerReady(true);
               if (playbackRef.current?.videoId) {
                 applyRemoteState(playbackRef.current, { forceSeek: true });
               }
-            },
-            onStateChange: (event) => {
-              const YTState = window.YT?.PlayerState || {
-                UNSTARTED: -1,
-                ENDED: 0,
-                PLAYING: 1,
-                PAUSED: 2,
-                BUFFERING: 3,
-                CUED: 5,
-              };
-              if (event.data === YTState.PLAYING) {
-                setLocalPlaying(true);
-                const curTime = Number(event.target.getCurrentTime?.() || 0);
-                // Only clear stall retries once playback has genuinely moved past 0:00
-                if (curTime > 0.15) {
-                  clearAutoPlayRetries();
-                }
-                if (!suppressEmitRef.current && !playbackRef.current?.isPlaying) {
-                  callbacksRef.current.onPlayEmit?.(curTime);
-                }
-              } else if (event.data === YTState.CUED || event.data === YTState.UNSTARTED) {
-                // On iPhone Safari/Brave, next song often stalls in CUED (5) unless explicitly kicked!
-                if (playbackRef.current?.isPlaying && (!playbackRef.current.sourceType || playbackRef.current.sourceType === 'youtube')) {
-                  try {
-                    event.target.playVideo?.();
-                  } catch {
-                    // Ignore
-                  }
-                }
-              } else if (event.data === YTState.PAUSED) {
-                // Ignore the transient PAUSED event emitted by our silent pause->play unstick nudge
-                if (nudgingRef.current) return;
-                setLocalPlaying(false);
-                if (!suppressEmitRef.current && playbackRef.current?.isPlaying) {
-                  clearAutoPlayRetries();
-                  callbacksRef.current.onPauseEmit?.(Number(event.target.getCurrentTime?.() || 0));
-                }
-              } else if (event.data === YTState.ENDED) {
-                setLocalPlaying(false);
-                clearAutoPlayRetries();
-                const endedId = currentVideoIdRef.current || playbackRef.current?.videoId;
-                if (endedId) callbacksRef.current.onEndedEmit?.(endedId);
-              }
-            },
-            onError: () => {
-              clearAutoPlayRetries();
-            },
+            }
           },
-        });
+          onStateChange: (event) => {
+            // Only listen to events from the currently active deck (ignore standby/outgoing deck!)
+            if (deckIdx !== activeDeckRef.current) return;
+
+            const YTState = window.YT?.PlayerState || {
+              UNSTARTED: -1,
+              ENDED: 0,
+              PLAYING: 1,
+              PAUSED: 2,
+              BUFFERING: 3,
+              CUED: 5,
+            };
+            if (event.data === YTState.PLAYING) {
+              setLocalPlaying(true);
+              const curTime = Number(event.target.getCurrentTime?.() || 0);
+              // Only clear stall retries once playback has genuinely moved past 0:00
+              if (curTime > 0.15) {
+                clearAutoPlayRetries();
+              }
+              if (!suppressEmitRef.current && !playbackRef.current?.isPlaying) {
+                callbacksRef.current.onPlayEmit?.(curTime);
+              }
+            } else if (event.data === YTState.CUED || event.data === YTState.UNSTARTED) {
+              // On iPhone Safari/Brave, next song often stalls in CUED (5) unless explicitly kicked!
+              if (
+                playbackRef.current?.isPlaying &&
+                (!playbackRef.current.sourceType || playbackRef.current.sourceType === 'youtube')
+              ) {
+                try {
+                  event.target.playVideo?.();
+                } catch {
+                  // Ignore
+                }
+              }
+            } else if (event.data === YTState.PAUSED) {
+              // Ignore the transient PAUSED event emitted by our silent pause->play unstick nudge
+              if (nudgingRef.current) return;
+              setLocalPlaying(false);
+              if (!suppressEmitRef.current && playbackRef.current?.isPlaying) {
+                clearAutoPlayRetries();
+                callbacksRef.current.onPauseEmit?.(Number(event.target.getCurrentTime?.() || 0));
+              }
+            } else if (event.data === YTState.ENDED) {
+              setLocalPlaying(false);
+              clearAutoPlayRetries();
+              const endedId = currentVideoIdRef.current || playbackRef.current?.videoId;
+              if (endedId) callbacksRef.current.onEndedEmit?.(endedId);
+            }
+          },
+          onError: () => {
+            if (deckIdx === activeDeckRef.current) {
+              clearAutoPlayRetries();
+            }
+          },
+        },
+      });
+    }
+
+    loadYouTubeAPI()
+      .then((YT) => {
+        if (!mounted || !hostRef.current) return;
+        playersRef.current[0] = createDeck(YT, 0, hostRef.current);
+        playerRef.current = playersRef.current[0];
+        if (CAN_CROSSFADE_AUDIO && hostRefB.current) {
+          playersRef.current[1] = createDeck(YT, 1, hostRefB.current);
+        }
       })
       .catch(() => {});
 
     return () => {
       mounted = false;
       clearAutoPlayRetries();
+      if (crossfadeIntervalRef.current) {
+        clearInterval(crossfadeIntervalRef.current);
+        crossfadeIntervalRef.current = null;
+      }
+      if (visualDissolveTimerRef.current) {
+        clearTimeout(visualDissolveTimerRef.current);
+        visualDissolveTimerRef.current = null;
+      }
       if (suppressTimerRef.current) {
         clearTimeout(suppressTimerRef.current);
         suppressTimerRef.current = null;
       }
-      try {
-        playerRef.current?.destroy?.();
-      } catch {
-        // Ignore
+      for (const p of playersRef.current) {
+        try {
+          p?.destroy?.();
+        } catch {
+          // Ignore
+        }
       }
+      playersRef.current = [null, null];
+      readyDecksRef.current = [false, false];
       readyRef.current = false;
     };
   }, []);
@@ -484,14 +727,17 @@ export default function PlayerStage({
   const isNativeVideo = sourceType === 'video' || sourceType === 'hls';
   const isEmbed = sourceType === 'embed';
 
-  // Pause YouTube player cleanly whenever switching to a Movie link (video/hls/embed)
+  // Pause both YouTube decks cleanly whenever switching to a Movie link (video/hls/embed)
   useEffect(() => {
     if (!isYouTube && readyRef.current) {
+      finishCrossfadeEarly();
       suppressEmitRef.current = true;
-      try {
-        playerRef.current?.pauseVideo?.();
-      } catch {
-        // Ignore
+      for (const p of playersRef.current) {
+        try {
+          p?.pauseVideo?.();
+        } catch {
+          // Ignore
+        }
       }
       setTimeout(() => {
         suppressEmitRef.current = false;
@@ -620,6 +866,59 @@ export default function PlayerStage({
             setLocalTime(t);
             onTimeTick?.(t);
             updateMediaSessionPosition({ duration: d, position: t });
+
+            // Zero-gap prefetch + Smart Song Transitions (Crossfade on PC, Zero-Gap on iPhone)
+            const pb = playbackRef.current;
+            const cfSec = Number(crossfadeSecRef.current || 0);
+            const hasNextSource = queueCountRef.current > 0 || radioModeRef.current;
+            if (pb?.isPlaying && hasNextSource && d > 25 && !crossfadingRef.current) {
+              const rem = d - t;
+              const np = nextPreviewRef.current;
+              const npReady = np && np.forVideoId === pb.videoId && np.track?.videoId;
+
+              // Step 1: Pre-fetch upcoming Radio/Queue track ~22s before current song ends
+              if (rem <= 22 && rem > 1 && prefetchRequestedForRef.current !== pb.videoId) {
+                prefetchRequestedForRef.current = pb.videoId;
+                callbacksRef.current.onPrefetchNext?.(pb.videoId);
+              }
+
+              // Step 2: On Desktop, silently cue upcoming track into standby deck ~18s before end
+              if (
+                CAN_CROSSFADE_AUDIO &&
+                cfSec > 0 &&
+                npReady &&
+                rem <= 18 &&
+                rem > cfSec + 1 &&
+                cuedDeckVideoRef.current !== np.track.videoId
+              ) {
+                const standbyIdx = activeDeckRef.current === 0 ? 1 : 0;
+                const standbyPlayer = playersRef.current[standbyIdx];
+                if (standbyPlayer && readyDecksRef.current[standbyIdx]) {
+                  try {
+                    standbyPlayer.setVolume?.(0);
+                    standbyPlayer.cueVideoById({ videoId: np.track.videoId, startSeconds: 0 });
+                    cuedDeckVideoRef.current = np.track.videoId;
+                  } catch {
+                    // Ignore transient standby cue errors
+                  }
+                }
+              }
+
+              // Step 3: Trigger transition!
+              if (cfSec > 0 && npReady) {
+                if (CAN_CROSSFADE_AUDIO && rem <= cfSec && rem > 0.6) {
+                  startDesktopCrossfade(np.track, pb.videoId);
+                } else if (!CAN_CROSSFADE_AUDIO && rem <= Math.min(cfSec, 2.5) && rem > 0.4) {
+                  // On iPhone, skip dead Bollywood video outro & dissolve smoothly with zero API wait
+                  crossfadingRef.current = true;
+                  triggerVisualDissolve(950);
+                  callbacksRef.current.onEndedEmit?.(pb.videoId, { transition: 'crossfade' });
+                  setTimeout(() => {
+                    crossfadingRef.current = false;
+                  }, 1500);
+                }
+              }
+            }
           }
         }
       } catch {
@@ -682,6 +981,7 @@ export default function PlayerStage({
     const player = playerRef.current;
     const current = Number(player?.getCurrentTime?.() || localTime || 0);
     if (playback.isPlaying) {
+      finishCrossfadeEarly();
       clearAutoPlayRetries();
       nudgingRef.current = false;
       suppressEventsFor(500);
@@ -698,6 +998,7 @@ export default function PlayerStage({
 
   function handleSeekCommit(value) {
     const t = Number(value);
+    finishCrossfadeEarly();
     setLocalTime(t);
     onTimeTick?.(t);
     setIsDragging(false);
@@ -757,9 +1058,29 @@ export default function PlayerStage({
               vibeMode && hasTrack && isYouTube ? 'player-viewport--vibe' : ''
             } ${hasTrack && isEmbed ? 'player-viewport--embed' : ''}`}
           >
-            {/* YouTube Player Host (hidden when playing Movie link) */}
+            {/* YouTube Dual-Deck Stage (Deck B only mounted on Desktop for true audio crossfade) */}
             <div className="yt-host" style={{ display: isYouTube ? 'block' : 'none' }}>
-              <div ref={hostRef} style={{ width: '100%', height: '100%' }} />
+              <div
+                className={`yt-deck ${activeDeckIdx === 0 ? 'yt-deck--active' : 'yt-deck--standby'}`}
+                style={{ opacity: deckOpacities[0] }}
+              >
+                <div ref={hostRef} style={{ width: '100%', height: '100%' }} />
+              </div>
+              {CAN_CROSSFADE_AUDIO && (
+                <div
+                  className={`yt-deck ${activeDeckIdx === 1 ? 'yt-deck--active' : 'yt-deck--standby'}`}
+                  style={{ opacity: deckOpacities[1] }}
+                >
+                  <div ref={hostRefB} style={{ width: '100%', height: '100%' }} />
+                </div>
+              )}
+              {visualDissolve && <div className="crossfade-dissolve" aria-hidden="true" />}
+              {isCrossfading && (
+                <div className="crossfade-badge" aria-hidden="true">
+                  <Shuffle size={11} />
+                  <span>Crossfading…</span>
+                </div>
+              )}
             </div>
 
             {/* Direct MP4 / WebM / HLS (.m3u8) Synced Movie Player */}
@@ -977,6 +1298,48 @@ export default function PlayerStage({
                   >
                     <Radio size={14} />
                   </button>
+                  <div className="sleep-wrap" ref={crossfadeMenuRef}>
+                    <button
+                      type="button"
+                      className={`ctrl-btn ${crossfadeSec > 0 ? 'ctrl-btn--crossfade' : ''}`}
+                      onClick={() => setCrossfadeMenuOpen((v) => !v)}
+                      title={
+                        crossfadeSec > 0
+                          ? `Song Transitions: ${crossfadeSec}s`
+                          : 'Song Transitions: Off'
+                      }
+                      aria-label="Song Transitions"
+                    >
+                      <Shuffle size={13} />
+                    </button>
+                    {crossfadeMenuOpen && (
+                      <div className="sleep-popover crossfade-popover">
+                        <div className="sleep-title">
+                          Transitions {crossfadeSec > 0 ? `• ${crossfadeSec}s` : '• Off'}
+                        </div>
+                        <div className="crossfade-grid">
+                          {CROSSFADE_OPTIONS.map((sec) => (
+                            <button
+                              key={sec}
+                              type="button"
+                              className={`sleep-option ${crossfadeSec === sec ? 'crossfade-option--active' : ''}`}
+                              onClick={() => {
+                                onSetCrossfade?.(sec);
+                                setCrossfadeMenuOpen(false);
+                              }}
+                            >
+                              {sec === 0 ? 'Off' : `${sec}s`}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="crossfade-note">
+                          {CAN_CROSSFADE_AUDIO
+                            ? 'Smooth dual-deck audio fade'
+                            : 'Zero-gap transition • iOS locks audio fade'}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                   <div className="sleep-wrap" ref={sleepMenuRef}>
                     <button
                       type="button"

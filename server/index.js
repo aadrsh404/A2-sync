@@ -379,6 +379,8 @@ function getOrCreateRoom(roomId) {
       queue: [],
       history: [],
       radioMode: true,
+      crossfadeSec: 6,
+      prefetchedNext: null,
       sleepEndsAt: null,
       messages: [
         {
@@ -424,6 +426,7 @@ function serializeRoom(room) {
     playback: getEffectivePlayback(room.playback),
     queue: room.queue,
     radioMode: Boolean(room.radioMode),
+    crossfadeSec: typeof room.crossfadeSec === 'number' ? room.crossfadeSec : 6,
     sleepEndsAt: room.sleepEndsAt || null,
     messages: room.messages,
     serverTime: Date.now(),
@@ -1718,6 +1721,7 @@ io.on('connection', (socket) => {
     }
 
     recordHistory(room, track.videoId);
+    room.prefetchedNext = null;
     room.playback = {
       ...track,
       isPlaying: track.sourceType === 'embed' ? true : payload.autoplay !== false,
@@ -1821,6 +1825,7 @@ io.on('connection', (socket) => {
     if (room.queue.length > 0) {
       const next = room.queue.shift();
       recordHistory(room, next.videoId);
+      room.prefetchedNext = null;
       room.playback = {
         sourceType: next.sourceType || 'youtube',
         videoId: next.videoId,
@@ -1840,11 +1845,19 @@ io.on('connection', (socket) => {
         reason: 'auto-next',
         actor: 'Auto-Queue',
         forceSeek: true,
+        crossfade: payload.transition === 'crossfade',
       });
       pushSystemMessage(room, `Up next: "${next.title}"`);
     } else if (room.radioMode && room.playback.videoId && (!room.playback.sourceType || room.playback.sourceType === 'youtube')) {
       const prevPlayback = { ...room.playback };
-      const radioTrack = await fetchSimilarTrack(prevPlayback, room.history || []);
+      const prefetched =
+        room.prefetchedNext &&
+        room.prefetchedNext.forVideoId === prevPlayback.videoId &&
+        room.prefetchedNext.track
+          ? room.prefetchedNext.track
+          : null;
+      room.prefetchedNext = null;
+      const radioTrack = prefetched || (await fetchSimilarTrack(prevPlayback, room.history || []));
       if (radioTrack && room.playback.videoId === prevPlayback.videoId) {
         recordHistory(room, radioTrack.videoId);
         room.playback = {
@@ -1861,10 +1874,12 @@ io.on('connection', (socket) => {
           reason: 'radio-next',
           actor: 'Radio',
           forceSeek: true,
+          crossfade: payload.transition === 'crossfade',
         });
         pushSystemMessage(room, `📻 Radio picked "${radioTrack.title}"`);
       }
     } else {
+      room.prefetchedNext = null;
       room.playback.isPlaying = false;
       room.playback.updatedAt = Date.now();
       io.to(room.id).emit('player:state', {
@@ -1887,6 +1902,70 @@ io.on('connection', (socket) => {
         ? `${sender} turned Radio autoplay on 📻`
         : `${sender} turned Radio autoplay off`
     );
+  });
+
+  socket.on('room:crossfade', (payload = {}) => {
+    const room = getAuthorizedRoom(payload);
+    if (!room) return;
+    const allowed = [0, 3, 6, 8];
+    const sec = allowed.includes(Number(payload.seconds)) ? Number(payload.seconds) : 0;
+    room.crossfadeSec = sec;
+    io.to(room.id).emit('room:settings', { crossfadeSec: sec });
+    const sender = room.participants.get(socket.id)?.name || 'Someone';
+    pushSystemMessage(
+      room,
+      sec > 0
+        ? `${sender} set Song Transitions to ${sec}s crossfade`
+        : `${sender} turned Song Transitions off`
+    );
+  });
+
+  socket.on('queue:prefetchNext', async (payload = {}) => {
+    const room = getAuthorizedRoom(payload);
+    if (!room || !room.playback?.videoId) return;
+    if (room.playback.sourceType && room.playback.sourceType !== 'youtube') return;
+    if (!allowEvent('prefetch_next', 3500, 4)) return;
+
+    const currentVideoId = room.playback.videoId;
+    if (payload.forVideoId && payload.forVideoId !== currentVideoId) return;
+
+    if (room.queue.length > 0) {
+      io.to(room.id).emit('player:nextPreview', {
+        forVideoId: currentVideoId,
+        track: room.queue[0],
+        source: 'queue',
+      });
+      return;
+    }
+
+    if (!room.radioMode) return;
+    if (room.prefetchedNext?.forVideoId === currentVideoId && room.prefetchedNext?.track) {
+      socket.emit('player:nextPreview', {
+        forVideoId: currentVideoId,
+        track: room.prefetchedNext.track,
+        source: 'radio',
+      });
+      return;
+    }
+
+    if (room._prefetchInFlightFor === currentVideoId) return;
+    room._prefetchInFlightFor = currentVideoId;
+    try {
+      const prevPlayback = { ...room.playback };
+      const radioTrack = await fetchSimilarTrack(prevPlayback, room.history || []);
+      if (radioTrack && room.playback.videoId === currentVideoId && room.queue.length === 0) {
+        room.prefetchedNext = { forVideoId: currentVideoId, track: radioTrack };
+        io.to(room.id).emit('player:nextPreview', {
+          forVideoId: currentVideoId,
+          track: radioTrack,
+          source: 'radio',
+        });
+      }
+    } finally {
+      if (room._prefetchInFlightFor === currentVideoId) {
+        room._prefetchInFlightFor = null;
+      }
+    }
   });
 
   socket.on('sleep:set', (payload = {}) => {
@@ -1963,9 +2042,17 @@ io.on('connection', (socket) => {
       addedAt: Date.now(),
     };
     room.queue.push(entry);
+    room.prefetchedNext = null;
     room.lastActiveAt = Date.now();
 
     io.to(room.id).emit('queue:updated', room.queue);
+    if (room.playback.videoId && room.queue[0]) {
+      io.to(room.id).emit('player:nextPreview', {
+        forVideoId: room.playback.videoId,
+        track: room.queue[0],
+        source: 'queue',
+      });
+    }
     pushSystemMessage(room, `${sender} queued "${track.title}"`);
 
     // Auto-start if nothing is currently loaded
@@ -1997,6 +2084,13 @@ io.on('connection', (socket) => {
     if (!room) return;
     room.queue = room.queue.filter((item) => item.queueId !== payload.queueId);
     io.to(room.id).emit('queue:updated', room.queue);
+    if (room.playback.videoId) {
+      io.to(room.id).emit('player:nextPreview', {
+        forVideoId: room.playback.videoId,
+        track: room.queue[0] || null,
+        source: room.queue[0] ? 'queue' : '',
+      });
+    }
   });
 
   socket.on('queue:playNext', async (payload = {}) => {
@@ -2006,7 +2100,14 @@ io.on('connection', (socket) => {
 
     if (room.queue.length === 0) {
       if (room.radioMode && room.playback.videoId) {
-        const radioTrack = await fetchSimilarTrack(room.playback, room.history || []);
+        const prefetched =
+          room.prefetchedNext &&
+          room.prefetchedNext.forVideoId === room.playback.videoId &&
+          room.prefetchedNext.track
+            ? room.prefetchedNext.track
+            : null;
+        room.prefetchedNext = null;
+        const radioTrack = prefetched || (await fetchSimilarTrack(room.playback, room.history || []));
         if (!radioTrack) return;
         recordHistory(room, radioTrack.videoId);
         room.playback = {
@@ -2039,6 +2140,7 @@ io.on('connection', (socket) => {
     if (!next) return;
 
     recordHistory(room, next.videoId);
+    room.prefetchedNext = null;
     room.playback = {
       sourceType: next.sourceType || 'youtube',
       videoId: next.videoId,
