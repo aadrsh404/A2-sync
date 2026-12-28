@@ -140,7 +140,7 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=(), payment=()');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -379,6 +379,7 @@ function getOrCreateRoom(roomId) {
       queue: [],
       history: [],
       titleHistory: [],
+      voicePeers: new Map(),
       radioMode: true,
       crossfadeSec: 6,
       prefetchedNext: null,
@@ -1990,6 +1991,10 @@ io.on('connection', (socket) => {
     if (room) {
       const leaving = room.participants.get(socket.id);
       room.participants.delete(socket.id);
+      if (room.voicePeers && room.voicePeers.has(socket.id)) {
+        room.voicePeers.delete(socket.id);
+        socket.to(activeRoomId).emit('voice:peer-left', { id: socket.id });
+      }
       socket.leave(activeRoomId);
       if (leaving) {
         io.to(activeRoomId).emit('room:participants', serializeParticipants(room));
@@ -2680,6 +2685,119 @@ io.on('connection', (socket) => {
       actor: 'System',
       forceSeek: true,
     });
+  });
+
+  // -------------------------------------------------------------------------
+  // Admin-Only WebRTC Live Voice Signaling (Strictly verified by admin token)
+  // -------------------------------------------------------------------------
+  function getVoiceIceServers() {
+    const servers = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+    ];
+    if (process.env.TURN_URL) {
+      servers.push({
+        urls: String(process.env.TURN_URL).trim(),
+        username: String(process.env.TURN_USERNAME || '').trim(),
+        credential: String(process.env.TURN_CREDENTIAL || '').trim(),
+      });
+    }
+    return servers;
+  }
+
+  function authorizeVoice(payload = {}) {
+    const room = getAuthorizedRoom(payload);
+    if (!room) return null;
+    const token = String(payload.adminToken || '').trim();
+    if (!isValidAdminToken(token)) {
+      logSecurityEvent('unauthorized_voice_attempt', { ip: socketIp, detail: room.id });
+      socket.emit('room:error', { message: 'Unlock admin mode to use live voice.' });
+      return null;
+    }
+    if (!room.voicePeers) room.voicePeers = new Map();
+    return room;
+  }
+
+  socket.on('voice:join', (payload = {}) => {
+    const room = authorizeVoice(payload);
+    if (!room) return;
+    if (room.voicePeers.size >= 4 && !room.voicePeers.has(socket.id)) {
+      socket.emit('room:error', { message: 'Voice room is full.' });
+      return;
+    }
+    const sender = room.participants.get(socket.id)?.name || 'Guest';
+    const existingPeers = Array.from(room.voicePeers.values()).filter((p) => p.id !== socket.id);
+
+    room.voicePeers.set(socket.id, { id: socket.id, name: sender, muted: false });
+
+    socket.emit('voice:peers', {
+      peers: existingPeers,
+      iceServers: getVoiceIceServers(),
+    });
+    for (const peer of existingPeers) {
+      io.to(peer.id).emit('voice:peer-joined', {
+        id: socket.id,
+        name: sender,
+        muted: false,
+      });
+    }
+    pushSystemMessage(room, `🎙️ ${sender} joined live voice`);
+  });
+
+  socket.on('voice:offer', (payload = {}) => {
+    const room = authorizeVoice(payload);
+    if (!room || !payload.targetId || !payload.sdp) return;
+    if (!room.voicePeers.has(socket.id) || !room.voicePeers.has(payload.targetId)) return;
+    const sender = room.participants.get(socket.id)?.name || 'Guest';
+    io.to(payload.targetId).emit('voice:offer', {
+      fromId: socket.id,
+      fromName: sender,
+      sdp: payload.sdp,
+    });
+  });
+
+  socket.on('voice:answer', (payload = {}) => {
+    const room = authorizeVoice(payload);
+    if (!room || !payload.targetId || !payload.sdp) return;
+    if (!room.voicePeers.has(socket.id) || !room.voicePeers.has(payload.targetId)) return;
+    io.to(payload.targetId).emit('voice:answer', {
+      fromId: socket.id,
+      sdp: payload.sdp,
+    });
+  });
+
+  socket.on('voice:ice', (payload = {}) => {
+    const room = authorizeVoice(payload);
+    if (!room || !payload.targetId || !payload.candidate) return;
+    if (!room.voicePeers.has(socket.id) || !room.voicePeers.has(payload.targetId)) return;
+    io.to(payload.targetId).emit('voice:ice', {
+      fromId: socket.id,
+      candidate: payload.candidate,
+    });
+  });
+
+  socket.on('voice:mute', (payload = {}) => {
+    const room = authorizeVoice(payload);
+    if (!room) return;
+    const entry = room.voicePeers.get(socket.id);
+    if (!entry) return;
+    entry.muted = Boolean(payload.muted);
+    for (const peer of room.voicePeers.values()) {
+      if (peer.id !== socket.id) {
+        io.to(peer.id).emit('voice:peer-mute', { id: socket.id, muted: entry.muted });
+      }
+    }
+  });
+
+  socket.on('voice:leave', (payload = {}) => {
+    const room = getAuthorizedRoom(payload);
+    if (!room || !room.voicePeers?.has(socket.id)) return;
+    const sender = room.participants.get(socket.id)?.name || 'Guest';
+    room.voicePeers.delete(socket.id);
+    for (const peer of room.voicePeers.values()) {
+      io.to(peer.id).emit('voice:peer-left', { id: socket.id });
+    }
+    pushSystemMessage(room, `${sender} left live voice`);
   });
 
   socket.on('disconnect', () => {

@@ -13,6 +13,9 @@ import {
   Film,
   Instagram,
   RefreshCw,
+  Mic,
+  MicOff,
+  Loader2 as VoiceSpinner,
 } from 'lucide-react';
 import { extractYouTubeId } from '../lib/youtube';
 import { resolveMovieInput } from '../lib/mediaSource';
@@ -42,6 +45,10 @@ export default function Navbar({
   selfName,
   adminState,
   vibeMode,
+  voiceActive = false,
+  voiceConnecting = false,
+  voiceMuted = false,
+  onToggleVoice,
   onToggleVibe,
   onOpenLobby,
   onPlayNow,
@@ -310,18 +317,37 @@ export default function Navbar({
           </div>
 
           {adminState?.unlocked && (
-            <button
-              type="button"
-              className={`icon-pill-btn ${movieOpen ? 'icon-pill-btn--active' : ''}`}
-              onClick={() => {
-                setMovieErr('');
-                setMovieOpen((v) => !v);
-              }}
-              title="Watch movie link together"
-            >
-              <Film size={14} />
-              <span className="hide-xs">Movie</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className={`icon-pill-btn ${voiceActive ? 'icon-pill-btn--voice-live' : ''}`}
+                onClick={onToggleVoice}
+                disabled={voiceConnecting}
+                title={voiceActive ? 'Leave live voice' : 'Join live voice'}
+                aria-label={voiceActive ? 'Leave live voice' : 'Join live voice'}
+              >
+                {voiceConnecting ? (
+                  <VoiceSpinner size={14} className="spin" />
+                ) : voiceActive ? (
+                  voiceMuted ? <MicOff size={14} /> : <Mic size={14} />
+                ) : (
+                  <Mic size={14} />
+                )}
+                <span className="hide-xs">{voiceActive ? (voiceMuted ? 'Muted' : 'Live') : 'Voice'}</span>
+              </button>
+              <button
+                type="button"
+                className={`icon-pill-btn ${movieOpen ? 'icon-pill-btn--active' : ''}`}
+                onClick={() => {
+                  setMovieErr('');
+                  setMovieOpen((v) => !v);
+                }}
+                title="Watch movie link together"
+              >
+                <Film size={14} />
+                <span className="hide-xs">Movie</span>
+              </button>
+            </>
           )}
 
           <button

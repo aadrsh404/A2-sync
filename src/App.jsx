@@ -5,8 +5,14 @@ import PlayerStage from './components/PlayerStage.jsx';
 import ChatAndQueue from './components/ChatAndQueue.jsx';
 import Footer from './components/Footer.jsx';
 import Snowfall from './components/Snowfall.jsx';
+import {
+  Mic,
+  MicOff,
+  PhoneOff,
+} from 'lucide-react';
 import { createSyncSocket } from './lib/socket.js';
 import { registerHapticLabel, triggerHaptic } from './lib/haptics.js';
+import { useVoiceChat } from './lib/useVoiceChat.js';
 
 function getRoomFromUrl() {
   try {
@@ -462,6 +468,14 @@ export default function App() {
     toastTimerRef.current = setTimeout(() => setToast(''), 2600);
   }
 
+  const voice = useVoiceChat({
+    socketRef,
+    connected,
+    roomId,
+    adminUnlocked: adminState.unlocked,
+    onToast: showToast,
+  });
+
   useEffect(() => {
     const socket = createSyncSocket();
     socketRef.current = socket;
@@ -809,6 +823,10 @@ export default function App() {
         selfName={self.name}
         adminState={adminState}
         vibeMode={vibeMode}
+        voiceActive={voice.voiceActive}
+        voiceConnecting={voice.connecting}
+        voiceMuted={voice.muted}
+        onToggleVoice={() => (voice.voiceActive ? voice.leaveVoice() : voice.joinVoice())}
         onToggleVibe={() => setVibeMode((v) => !v)}
         onOpenLobby={() => setLobbyOpen(true)}
         onPlayNow={handlePlayNow}
@@ -905,6 +923,47 @@ export default function App() {
       />
 
       {toast && <div className="toast">{toast}</div>}
+
+      {/* Admin-Only Floating Live Voice Pill (only shown while in a live call) */}
+      {adminState.unlocked && voice.voiceActive && (
+        <div className="voice-floating-bar" role="status" aria-live="polite">
+          <div className={`voice-status-dot ${voice.localSpeaking ? 'voice-status-dot--speaking' : ''}`} />
+          <div className="voice-meta">
+            <span className="voice-title">
+              {voice.peers.length > 0
+                ? voice.peers.map((p) => p.name).join(', ')
+                : 'Waiting in voice...'}
+            </span>
+            <span className="voice-sub">
+              {voice.peers.some((p) => p.speaking)
+                ? 'Speaking...'
+                : voice.muted
+                ? 'Mic muted'
+                : voice.peers.length > 0
+                ? 'Live voice connected'
+                : 'Tap Voice on partner device'}
+            </span>
+          </div>
+          <button
+            type="button"
+            className={`voice-ctrl-btn ${voice.muted ? 'voice-ctrl-btn--muted' : ''}`}
+            onClick={voice.toggleMute}
+            title={voice.muted ? 'Unmute mic' : 'Mute mic'}
+            aria-label={voice.muted ? 'Unmute microphone' : 'Mute microphone'}
+          >
+            {voice.muted ? <MicOff size={15} /> : <Mic size={15} />}
+          </button>
+          <button
+            type="button"
+            className="voice-ctrl-btn voice-ctrl-btn--end"
+            onClick={voice.leaveVoice}
+            title="Leave live voice"
+            aria-label="Leave live voice"
+          >
+            <PhoneOff size={15} />
+          </button>
+        </div>
+      )}
 
       {/* Hidden native switch input for iOS 17.4+/18+ Taptic Engine click feedback */}
       <label
