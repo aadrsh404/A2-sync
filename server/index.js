@@ -378,6 +378,7 @@ function getOrCreateRoom(roomId) {
       },
       queue: [],
       history: [],
+      titleHistory: [],
       radioMode: true,
       crossfadeSec: 6,
       prefetchedNext: null,
@@ -1040,9 +1041,131 @@ async function fetchLyricsFromLrclib(rawTitle, rawAuthor, targetDuration = 0) {
   };
 }
 
-function recordHistory(room, videoId) {
+const SONG_JUNK_WORDS_RE =
+  /\b(official|video|audio|lyrical|lyrics|full|song|music|hd|4k|1080p|8k|mv|visualizer|teaser|trailer|promo|from|feat|ft|prod|by|new|latest|hit|hits|best|trending|romantic|love|sad|hindi|bollywood|punjabi|indian|movie|film|ost|original|soundtrack|motion|picture|version|ver|reprised|reprise|female|male|duet|slowed|reverb|sped|speed|up|nightcore|lofi|lo-fi|acoustic|unplugged|live|concert|session|studio|cover|karaoke|instrumental|remix|dj|club|mashup|edit|8d|bass|boosted|status|whatsapp|ringtone|shorts|t-series|sony|zee|yrf|saregama|tips|universal|warner)\b/gi;
+
+const ALT_VERSION_RE =
+  /\b(slowed|reverb|sped up|speed up|nightcore|8d|bass boosted|karaoke|instrumental|ringtone|whatsapp status|shorts|cover|teaser|trailer|reaction|review|mashup|jukebox|1 hour|2 hour|nonstop|non-stop|full album|playlist|compilation|dialogue|promo)\b/i;
+
+const GENERIC_LABEL_RE =
+  /t-series|sony music|zee music|yrf|saregama|tips official|universal music|warner music|desi music|youtube|vevo|speed records|eros now|shemaroo/i;
+
+const KNOWN_ARTIST_SEG_RE =
+  /^(arijit singh|darshan raval|jubin nautiyal|atif aslam|shreya ghoshal|sonu nigam|arman malik|armaan malik|vishal mishra|anuv jain|prateek kuhad|pritam|neha kakkar|tony kakkar|badshah|honey singh|kk|mohit chauhan|rahat fateh ali khan|nusrat fateh ali khan|b praak|jaani|ap dhillon|diljit dosanjh|karan aujla|shubh|sachin jigar|mithoon|shankar ehsaan loy|a r rahman|ar rahman|ed sheeran|the weeknd|coldplay|billie eilish|taylor swift|john legend|justin bieber|dua lipa|bruno mars|cigarettes after sex|lofi girl|palak muchhal|tulsi kumar|sunidhi chauhan|asees kaur|stebin ben|sachet tandon|parampara tandon|amit trivedi|vishal dadlani|shekhar ravjiani|salim sulaiman|himesh reshammiya|udit narayan|kumar sanu|alka yagnik|kishore kumar|lata mangeshkar|shaan|kailash kher|papon|benny dayal|shilpa rao|jonita gandhi|jasleen royal|king|mc stan|divine|sidhu moose wala|ammy virk|harrdy sandhu|guru randhawa|dhvani bhanushali|tanishk bagchi|rochak kohli|ajeet|amaal mallik)$/i;
+
+function normalizeSongPhrase(raw = '') {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\{[^}]*\}/g, ' ')
+    .replace(SONG_JUNK_WORDS_RE, ' ')
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractSongSegments(rawTitle = '', rawAuthor = '') {
+  const authorClean = String(rawAuthor || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const base = String(rawTitle || '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ');
+  const parts = base
+    .split(/\s*(?:\||—|–|-|:|\/)\s*/)
+    .map((p) => normalizeSongPhrase(p))
+    .filter((p) => p.length >= 3);
+
+  const segments = [];
+  for (const p of parts) {
+    // Skip pure label / artist-name segments so same-artist different songs are kept!
+    if (GENERIC_LABEL_RE.test(p)) continue;
+    if (KNOWN_ARTIST_SEG_RE.test(p)) continue;
+    if (authorClean && !GENERIC_LABEL_RE.test(authorClean) && p === authorClean) continue;
+    segments.push(p);
+  }
+  if (segments.length === 0) {
+    const whole = normalizeSongPhrase(rawTitle);
+    if (whole.length >= 3) segments.push(whole);
+  }
+  return segments;
+}
+
+function isSameSongVersion(candidateTitle, candidateAuthor, blockedEntries = []) {
+  const candWhole = normalizeSongPhrase(candidateTitle);
+  const candSegs = extractSongSegments(candidateTitle, candidateAuthor);
+  const candAll = new Set([candWhole, ...candSegs].filter(Boolean));
+  const candTokens = new Set(candWhole.split(' ').filter((w) => w.length >= 2));
+
+  for (const entry of blockedEntries) {
+    const bTitle = typeof entry === 'string' ? entry : entry?.title || '';
+    const bAuthor = typeof entry === 'string' ? '' : entry?.author || '';
+    if (!bTitle) continue;
+
+    const bSegs = extractSongSegments(bTitle, bAuthor);
+    const primary = bSegs[0] || '';
+
+    // 1) Exact PRIMARY song-name phrase check (never match artist/movie secondary segments!)
+    const seg = primary;
+    if (seg && seg.length >= 4) {
+      const segWords = seg.split(' ').filter(Boolean);
+      if (segWords.length === 1) {
+        if (seg.length >= 5) {
+          const re = new RegExp(`\\b${seg}\\b`, 'i');
+          if (re.test(candWhole)) return true;
+        }
+      } else {
+        const phraseRe = new RegExp(`\\b${seg.replace(/\s+/g, '\\s+')}\\b`, 'i');
+        if (phraseRe.test(candWhole)) return true;
+        for (const cs of candAll) {
+          if (cs === seg) return true;
+        }
+      }
+    }
+
+    // 2) Reverse check: candidate's primary song title inside blocked title
+    if (candSegs[0] && candSegs[0].length >= 4) {
+      const cWords = candSegs[0].split(' ').filter(Boolean);
+      const bWhole = normalizeSongPhrase(bTitle);
+      if (cWords.length >= 2) {
+        const revRe = new RegExp(`\\b${candSegs[0].replace(/\s+/g, '\\s+')}\\b`, 'i');
+        if (revRe.test(bWhole)) return true;
+      }
+    }
+
+    // 3) High word-overlap safeguard for reordered titles
+    if (primary) {
+      const pWords = primary.split(' ').filter((w) => w.length >= 2);
+      if (pWords.length >= 2) {
+        const overlap = pWords.filter((w) => candTokens.has(w)).length;
+        if (overlap / pWords.length >= 0.8) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function parseDurationToSeconds(dur = '') {
+  const parts = String(dur || '').trim().split(':').map((n) => Number(n));
+  if (parts.length < 2 || parts.some((n) => !Number.isFinite(n))) return 0;
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return parts[0] * 60 + parts[1];
+}
+
+function recordHistory(room, videoId, title = '', author = '') {
   if (!videoId) return;
   room.history = [videoId, ...(room.history || []).filter((id) => id !== videoId)].slice(0, 30);
+  if (title) {
+    const key = normalizeSongPhrase(title);
+    const prev = Array.isArray(room.titleHistory) ? room.titleHistory : [];
+    room.titleHistory = [
+      { title, author, key },
+      ...prev.filter((item) => (typeof item === 'string' ? normalizeSongPhrase(item) : item?.key) !== key),
+    ].slice(0, 30);
+  }
 }
 
 async function fetchYouTubeRadioMix(videoId) {
@@ -1110,44 +1233,63 @@ async function fetchYouTubeRadioMix(videoId) {
   }
 }
 
-async function fetchSimilarTrack(playback, history = []) {
-  const blocked = new Set([...history, playback?.videoId].filter(Boolean));
-  const noiseRegex = /jukebox|mashup|1 hour|2 hour|nonstop|non-stop|full album|playlist|compilation/i;
+async function fetchSimilarTrack(playback, history = [], titleHistory = []) {
+  const blockedIds = new Set([...history, playback?.videoId].filter(Boolean));
+  const blockedTitles = [
+    ...(playback?.title ? [{ title: playback.title, author: playback.author || '' }] : []),
+    ...(Array.isArray(titleHistory) ? titleHistory : []),
+  ];
 
-  // 1) Primary: Real YouTube RD<videoId> Radio Mix (Spotify/YT-Music-exact vibe match!)
+  const isGoodCandidate = (it, { allowAltVersion = false } = {}) => {
+    if (!it || !it.videoId || blockedIds.has(it.videoId)) return false;
+    if (isSameSongVersion(it.title, it.author, blockedTitles)) return false;
+    if (!allowAltVersion && ALT_VERSION_RE.test(it.title || '')) return false;
+    const durSec = parseDurationToSeconds(it.duration);
+    if (durSec > 600 || (durSec > 0 && durSec < 60)) return false; // skip reels/shorts & >10m jukeboxes
+    return true;
+  };
+
+  // 1) Primary: Real YouTube RD<videoId> Radio Mix — filtered to DIFFERENT songs with same vibe!
   if (playback?.videoId && (!playback.sourceType || playback.sourceType === 'youtube')) {
     const mixItems = await fetchYouTubeRadioMix(playback.videoId);
-    const exactVibe = mixItems.find(
-      (it) => it.videoId && !blocked.has(it.videoId) && !noiseRegex.test(it.title)
-    );
-    if (exactVibe) return exactVibe;
-    const anyMix = mixItems.find((it) => it.videoId && !blocked.has(it.videoId));
-    if (anyMix) return anyMix;
+    const cleanVibe = mixItems.find((it) => isGoodCandidate(it));
+    if (cleanVibe) return cleanVibe;
+    const altVibe = mixItems.find((it) => isGoodCandidate(it, { allowAltVersion: true }));
+    if (altVibe) return altVibe;
   }
 
-  // 2) Fallback: smart Innertube keyword search matching current song/artist
-  const { title, author } = cleanSongQuery(playback?.title, playback?.author);
+  // 2) Fallback: Search by artist / vibe (NEVER by "${title} mix", which returns copies of the same song!)
+  const { author } = cleanSongQuery(playback?.title, playback?.author);
+  const rawTitle = String(playback?.title || '');
+  const artistFromTitle =
+    rawTitle.match(
+      /\b(arijit singh|darshan raval|jubin nautiyal|atif aslam|shreya ghoshal|sonu nigam|arman malik|armaan malik|vishal mishra|anuv jain|prateek kuhad|pritam|a\.?r\.?\s*rahman|sachin-jigar|shankar-ehsaan-loy|kk|mohit chauhan|ed sheeran|weeknd|coldplay|billie eilish|taylor swift|ap dhillon|diljit dosanjh|karan aujla)\b/i
+    )?.[0] || '';
+
+  const artistQuery =
+    artistFromTitle ||
+    (author && author.length < 30 && !GENERIC_LABEL_RE.test(author) ? author : '');
+
   const queries = [
-    title ? `${title} mix` : '',
-    author && author.length < 30 ? `${author} songs` : '',
-    'trending songs',
+    artistQuery ? `${artistQuery} best romantic songs` : '',
+    artistQuery ? `${artistQuery} hit songs` : '',
+    'best bollywood romantic songs official video',
   ].filter(Boolean);
 
   for (const q of queries) {
     try {
       const items = await searchYouTubeInnertube(q);
-      const pick = items.find(
-        (it) => it.videoId && !blocked.has(it.videoId) && !noiseRegex.test(it.title)
-      );
+      const pick = items.find((it) => isGoodCandidate(it));
       if (pick) return { sourceType: 'youtube', mediaUrl: '', ...pick };
-      const fallbackPick = items.find((it) => it.videoId && !blocked.has(it.videoId));
-      if (fallbackPick) return { sourceType: 'youtube', mediaUrl: '', ...fallbackPick };
     } catch {
       // Try next query
     }
   }
 
-  const fb = CURATED_FALLBACK_TRACKS.find((t) => !blocked.has(t.videoId)) || CURATED_FALLBACK_TRACKS[0];
+  const fb =
+    CURATED_FALLBACK_TRACKS.find(
+      (t) => !blockedIds.has(t.videoId) && !isSameSongVersion(t.title, t.author, blockedTitles)
+    ) || CURATED_FALLBACK_TRACKS[0];
   return { sourceType: 'youtube', mediaUrl: '', ...fb };
 }
 
@@ -1970,7 +2112,7 @@ io.on('connection', (socket) => {
       }
     }
 
-    recordHistory(room, track.videoId);
+    recordHistory(room, track.videoId, track.title, track.author);
     room.prefetchedNext = null;
     room.playback = {
       ...track,
@@ -2074,7 +2216,7 @@ io.on('connection', (socket) => {
 
     if (room.queue.length > 0) {
       const next = room.queue.shift();
-      recordHistory(room, next.videoId);
+      recordHistory(room, next.videoId, next.title, next.author);
       room.prefetchedNext = null;
       room.playback = {
         sourceType: next.sourceType || 'youtube',
@@ -2107,9 +2249,10 @@ io.on('connection', (socket) => {
           ? room.prefetchedNext.track
           : null;
       room.prefetchedNext = null;
-      const radioTrack = prefetched || (await fetchSimilarTrack(prevPlayback, room.history || []));
+      const radioTrack =
+        prefetched || (await fetchSimilarTrack(prevPlayback, room.history || [], room.titleHistory || []));
       if (radioTrack && room.playback.videoId === prevPlayback.videoId) {
-        recordHistory(room, radioTrack.videoId);
+        recordHistory(room, radioTrack.videoId, radioTrack.title, radioTrack.author);
         room.playback = {
           sourceType: 'youtube',
           mediaUrl: '',
@@ -2202,7 +2345,7 @@ io.on('connection', (socket) => {
     room._prefetchInFlightFor = currentVideoId;
     try {
       const prevPlayback = { ...room.playback };
-      const radioTrack = await fetchSimilarTrack(prevPlayback, room.history || []);
+      const radioTrack = await fetchSimilarTrack(prevPlayback, room.history || [], room.titleHistory || []);
       if (radioTrack && room.playback.videoId === currentVideoId && room.queue.length === 0) {
         room.prefetchedNext = { forVideoId: currentVideoId, track: radioTrack };
         io.to(room.id).emit('player:nextPreview', {
@@ -2357,9 +2500,10 @@ io.on('connection', (socket) => {
             ? room.prefetchedNext.track
             : null;
         room.prefetchedNext = null;
-        const radioTrack = prefetched || (await fetchSimilarTrack(room.playback, room.history || []));
+        const radioTrack =
+          prefetched || (await fetchSimilarTrack(room.playback, room.history || [], room.titleHistory || []));
         if (!radioTrack) return;
-        recordHistory(room, radioTrack.videoId);
+        recordHistory(room, radioTrack.videoId, radioTrack.title, radioTrack.author);
         room.playback = {
           ...radioTrack,
           isPlaying: true,
@@ -2389,7 +2533,7 @@ io.on('connection', (socket) => {
     }
     if (!next) return;
 
-    recordHistory(room, next.videoId);
+    recordHistory(room, next.videoId, next.title, next.author);
     room.prefetchedNext = null;
     room.playback = {
       sourceType: next.sourceType || 'youtube',
