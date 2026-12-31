@@ -38,6 +38,7 @@ export default function ChatAndQueue({
   adminProfiles,
   adminUnlocked = false,
   adminAvatars = null,
+  hostName = '',
   likedSongs = [],
   onPlayLikedItem,
   onQueueLikedItem,
@@ -392,6 +393,9 @@ export default function ChatAndQueue({
               const avatarSlot = isSecondary ? 'secondary' : isPrimaryProfile ? 'primary' : '';
               const avatarUrl = adminUnlocked && avatarSlot ? adminAvatars?.[avatarSlot] || '' : '';
               const showChatAvatar = Boolean(adminUnlocked && avatarSlot);
+              const isMsgFromHost =
+                Boolean(adminUnlocked && hostName) &&
+                senderLower === String(hostName).toLowerCase();
               const reactionEntries = Object.entries(msg.reactions || {}).filter(
                 ([, names]) => Array.isArray(names) && names.length > 0
               );
@@ -407,17 +411,24 @@ export default function ChatAndQueue({
 
                   <div className={`chat-bubble-line ${isSelf ? 'chat-bubble-line--self' : ''}`}>
                     {showChatAvatar && (
-                      <div
-                        className={`chat-avatar ${
-                          isSecondary ? 'chat-avatar--secondary' : 'chat-avatar--primary'
-                        }`}
-                        title={msg.sender}
-                      >
-                        {avatarUrl ? (
-                          <img src={avatarUrl} alt={msg.sender} />
-                        ) : (
-                          <span>{String(msg.sender || '?').charAt(0).toUpperCase()}</span>
+                      <div className={`chat-avatar-wrap ${isMsgFromHost ? 'chat-avatar-wrap--host' : ''}`}>
+                        {isMsgFromHost && (
+                          <span className="chat-host-crown" title={`${msg.sender} has playback control`} aria-label="Host">
+                            👑
+                          </span>
                         )}
+                        <div
+                          className={`chat-avatar ${
+                            isSecondary ? 'chat-avatar--secondary' : 'chat-avatar--primary'
+                          } ${isMsgFromHost ? 'chat-avatar--host' : ''}`}
+                          title={msg.sender}
+                        >
+                          {avatarUrl ? (
+                            <img src={avatarUrl} alt={msg.sender} />
+                          ) : (
+                            <span>{String(msg.sender || '?').charAt(0).toUpperCase()}</span>
+                          )}
+                        </div>
                       </div>
                     )}
 

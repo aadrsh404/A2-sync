@@ -71,6 +71,8 @@ export default function PlayerStage({
   selfId,
   participants,
   adminUnlocked,
+  hasPlaybackControl = true,
+  hostName = '',
   isCurrentLiked = false,
   onToggleLike,
   queueCount,
@@ -119,6 +121,8 @@ export default function PlayerStage({
   const queueCountRef = useRef(queueCount);
   const radioModeRef = useRef(radioMode);
   const callbacksRef = useRef({ onPlayEmit, onPauseEmit, onEndedEmit, onPrefetchNext });
+  const hasPlaybackControlRef = useRef(hasPlaybackControl);
+  hasPlaybackControlRef.current = hasPlaybackControl;
   const unlockTimerRef = useRef(null);
   const autoPlayRetryRef = useRef(null);
   const suppressTimerRef = useRef(null);
@@ -649,7 +653,7 @@ export default function PlayerStage({
               if (curTime > 0.15) {
                 clearAutoPlayRetries();
               }
-              if (!suppressEmitRef.current && !playbackRef.current?.isPlaying) {
+              if (!suppressEmitRef.current && !playbackRef.current?.isPlaying && hasPlaybackControlRef.current) {
                 callbacksRef.current.onPlayEmit?.(curTime);
               }
             } else if (event.data === YTState.CUED || event.data === YTState.UNSTARTED) {
@@ -668,7 +672,7 @@ export default function PlayerStage({
               // Ignore the transient PAUSED event emitted by our silent pause->play unstick nudge
               if (nudgingRef.current) return;
               setLocalPlaying(false);
-              if (!suppressEmitRef.current && playbackRef.current?.isPlaying) {
+              if (!suppressEmitRef.current && playbackRef.current?.isPlaying && hasPlaybackControlRef.current) {
                 clearAutoPlayRetries();
                 callbacksRef.current.onPauseEmit?.(Number(event.target.getCurrentTime?.() || 0));
               }
@@ -996,6 +1000,11 @@ export default function PlayerStage({
 
   function handleTogglePlayPause() {
     if (!playback?.videoId || isEmbed) return;
+    if (!hasPlaybackControl) {
+      // Let server respond gently with host toast & keep synced
+      onPlayEmit(localTime);
+      return;
+    }
     if (isNativeVideo) {
       const video = videoElRef.current;
       if (!video) return;
@@ -1518,6 +1527,14 @@ export default function PlayerStage({
                     type="button"
                     className="ctrl-btn ctrl-btn--primary"
                     onClick={handleTogglePlayPause}
+                    style={!hasPlaybackControl ? { opacity: 0.48 } : undefined}
+                    title={
+                      hasPlaybackControl
+                        ? playback.isPlaying
+                          ? 'Pause'
+                          : 'Play'
+                        : `Only ${hostName || 'host'} controls play/pause`
+                    }
                     aria-label={playback.isPlaying ? 'Pause' : 'Play'}
                   >
                     {playback.isPlaying ? (

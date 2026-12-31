@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Mic,
   MicOff,
+  Crown,
   Loader2 as VoiceSpinner,
 } from 'lucide-react';
 import { extractYouTubeId } from '../lib/youtube';
@@ -42,8 +43,11 @@ function pickRandomSix(pool) {
 export default function Navbar({
   roomId,
   participants,
+  selfId,
   selfName,
   adminState,
+  hostState,
+  onTransferHost,
   vibeMode,
   voiceActive = false,
   voiceConnecting = false,
@@ -318,6 +322,25 @@ export default function Navbar({
 
           {adminState?.unlocked && (
             <>
+              {roomId && hostState?.enabled && hostState?.hostName && (
+                <button
+                  type="button"
+                  className={`icon-pill-btn icon-pill-btn--crown ${
+                    hostState.hostId === selfId ? 'icon-pill-btn--crown-host' : ''
+                  }`}
+                  onClick={() => {
+                    if (hostState.hostId === selfId) onTransferHost?.();
+                  }}
+                  title={
+                    hostState.hostId === selfId
+                      ? 'You have playback control • tap to pass crown'
+                      : `${hostState.hostName} has playback control`
+                  }
+                >
+                  <Crown size={13} fill="currentColor" />
+                  <span className="hide-xs">{hostState.hostName}</span>
+                </button>
+              )}
               <button
                 type="button"
                 className={`icon-pill-btn ${voiceActive ? 'icon-pill-btn--voice-live' : ''}`}

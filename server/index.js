@@ -381,6 +381,9 @@ function getOrCreateRoom(roomId) {
       titleHistory: [],
       voicePeers: new Map(),
       pendingLeaves: new Map(),
+      hostControlEnabled: false,
+      hostId: null,
+      hostName: '',
       radioMode: true,
       crossfadeSec: 6,
       prefetchedNext: null,
@@ -431,6 +434,9 @@ function serializeRoom(room) {
     radioMode: Boolean(room.radioMode),
     crossfadeSec: typeof room.crossfadeSec === 'number' ? room.crossfadeSec : 6,
     sleepEndsAt: room.sleepEndsAt || null,
+    hostControlEnabled: Boolean(room.hostControlEnabled),
+    hostId: room.hostId || null,
+    hostName: room.hostName || '',
     messages: room.messages,
     serverTime: Date.now(),
   };
@@ -2113,6 +2119,16 @@ io.on('connection', (socket) => {
               (p) => p.name.toLowerCase() === pendingKey
             );
             if (!stillPresent) {
+              if (liveRoom.hostControlEnabled && liveRoom.hostName.toLowerCase() === pendingKey) {
+                const nextHost = liveRoom.participants.values().next().value || null;
+                liveRoom.hostId = nextHost ? nextHost.id : null;
+                liveRoom.hostName = nextHost ? nextHost.name : '';
+                io.to(leavingRoomId).emit('room:host', {
+                  hostControlEnabled: liveRoom.hostControlEnabled,
+                  hostId: liveRoom.hostId,
+                  hostName: liveRoom.hostName,
+                });
+              }
               io.to(leavingRoomId).emit('room:participants', serializeParticipants(liveRoom));
               pushSystemMessage(liveRoom, `${leaving.name} left the room.`);
             }
@@ -2125,6 +2141,16 @@ io.on('connection', (socket) => {
             clearTimeout(existingTimer);
             room.pendingLeaves.delete(pendingKey);
           }
+          if (room.hostControlEnabled && room.hostId === socket.id) {
+            const nextHost = room.participants.values().next().value || null;
+            room.hostId = nextHost ? nextHost.id : null;
+            room.hostName = nextHost ? nextHost.name : '';
+            io.to(leavingRoomId).emit('room:host', {
+              hostControlEnabled: room.hostControlEnabled,
+              hostId: room.hostId,
+              hostName: liveRoomHostName(room),
+            });
+          }
           io.to(leavingRoomId).emit('room:participants', serializeParticipants(room));
           pushSystemMessage(room, `${leaving.name} left the room.`);
         }
@@ -2136,7 +2162,29 @@ io.on('connection', (socket) => {
     activeRoomId = null;
   }
 
-  function joinRoomInternal(roomId, name, isCreate = false, isRejoin = false) {
+  function liveRoomHostName(room) {
+    return room?.hostName || '';
+  }
+
+  function hasPlaybackAccess(room) {
+    if (!room?.hostControlEnabled) return true;
+    if (!room.hostId) return true;
+    return room.hostId === socket.id;
+  }
+
+  function denyPlaybackAccess(room) {
+    socket.emit('room:error', {
+      message: `👑 Only ${room.hostName || 'the host'} controls play/pause.`,
+    });
+    socket.emit('player:state', {
+      playback: getEffectivePlayback(room.playback),
+      reason: 'resync',
+      actor: 'System',
+      forceSeek: true,
+    });
+  }
+
+  function joinRoomInternal(roomId, name, isCreate = false, isRejoin = false, enableHostCrown = false) {
     const targetCode = normalizeRoomCode(roomId);
     const existed = rooms.has(targetCode);
     if (!existed && rooms.size >= MAX_ROOMS) {
@@ -2180,6 +2228,23 @@ io.on('connection', (socket) => {
     activeRoomId = room.id;
     socket.join(room.id);
 
+    // Assign Host crown when an Admin creates a room, or restore it on silent reconnect
+    if (isCreate && enableHostCrown) {
+      room.hostControlEnabled = true;
+      room.hostId = socket.id;
+      room.hostName = cleanName;
+    } else if (room.hostControlEnabled) {
+      if (!room.hostId || room.hostName.toLowerCase() === cleanName.toLowerCase()) {
+        room.hostId = socket.id;
+        room.hostName = cleanName;
+        io.to(room.id).emit('room:host', {
+          hostControlEnabled: true,
+          hostId: room.hostId,
+          hostName: room.hostName,
+        });
+      }
+    }
+
     if (isCreate || !existed) {
       adminStats.totalRoomsCreated += 1;
     }
@@ -2222,8 +2287,32 @@ io.on('connection', (socket) => {
       socket.emit('room:error', { message: 'Too many rooms created. Please wait a moment.' });
       return;
     }
+    const enableHostCrown = isValidAdminToken(String(payload.adminToken || '').trim());
     const code = generateRoomCode();
-    joinRoomInternal(code, payload.name || 'Host', true);
+    joinRoomInternal(code, payload.name || 'Host', true, false, enableHostCrown);
+  });
+
+  socket.on('room:transferHost', (payload = {}) => {
+    const room = getAuthorizedRoom(payload);
+    if (!room || !room.hostControlEnabled) return;
+    if (room.hostId !== socket.id) {
+      socket.emit('room:error', { message: 'Only the current host can pass the crown.' });
+      return;
+    }
+    const targetId = String(payload.targetId || '').trim();
+    const target = targetId
+      ? room.participants.get(targetId)
+      : Array.from(room.participants.values()).find((p) => p.id !== socket.id);
+    if (!target || target.id === socket.id) return;
+
+    room.hostId = target.id;
+    room.hostName = target.name;
+    io.to(room.id).emit('room:host', {
+      hostControlEnabled: true,
+      hostId: room.hostId,
+      hostName: room.hostName,
+    });
+    pushSystemMessage(room, `👑 ${target.name} now has host control.`);
   });
 
   socket.on('room:join', (payload = {}) => {
@@ -2247,6 +2336,10 @@ io.on('connection', (socket) => {
   socket.on('player:load', (payload = {}) => {
     const room = getAuthorizedRoom(payload);
     if (!room) return;
+    if (!hasPlaybackAccess(room)) {
+      denyPlaybackAccess(room);
+      return;
+    }
     const participant = room.participants.get(socket.id);
     const sender = participant?.name || 'Someone';
     const track = normalizeTrack(payload.track);
@@ -2292,6 +2385,10 @@ io.on('connection', (socket) => {
   socket.on('player:play', (payload = {}) => {
     const room = getAuthorizedRoom(payload);
     if (!room || !room.playback.videoId) return;
+    if (!hasPlaybackAccess(room)) {
+      denyPlaybackAccess(room);
+      return;
+    }
     const sender = room.participants.get(socket.id)?.name || 'Someone';
     const t = Number.isFinite(Number(payload.currentTime))
       ? Math.max(0, Number(payload.currentTime))
@@ -2315,6 +2412,10 @@ io.on('connection', (socket) => {
   socket.on('player:pause', (payload = {}) => {
     const room = getAuthorizedRoom(payload);
     if (!room || !room.playback.videoId) return;
+    if (!hasPlaybackAccess(room)) {
+      denyPlaybackAccess(room);
+      return;
+    }
     const sender = room.participants.get(socket.id)?.name || 'Someone';
     const t = Number.isFinite(Number(payload.currentTime))
       ? Math.max(0, Number(payload.currentTime))
@@ -2337,6 +2438,10 @@ io.on('connection', (socket) => {
   socket.on('player:seek', (payload = {}) => {
     const room = getAuthorizedRoom(payload);
     if (!room || !room.playback.videoId) return;
+    if (!hasPlaybackAccess(room)) {
+      denyPlaybackAccess(room);
+      return;
+    }
     const sender = room.participants.get(socket.id)?.name || 'Someone';
     const t = Math.max(0, Number(payload.currentTime || 0));
 
@@ -2637,6 +2742,10 @@ io.on('connection', (socket) => {
   socket.on('queue:playNext', async (payload = {}) => {
     const room = getAuthorizedRoom(payload);
     if (!room) return;
+    if (!hasPlaybackAccess(room)) {
+      denyPlaybackAccess(room);
+      return;
+    }
     const sender = room.participants.get(socket.id)?.name || 'Someone';
 
     if (room.queue.length === 0) {

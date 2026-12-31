@@ -2780,6 +2780,54 @@ button {
   display: block;
 }
 
+/* Host Crown Badge (Navbar + Chat avatar) */
+.icon-pill-btn--crown {
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.42);
+  color: #fde68a;
+  cursor: default;
+}
+
+.icon-pill-btn--crown-host {
+  cursor: pointer;
+  background: rgba(251, 191, 36, 0.22);
+  border-color: rgba(251, 191, 36, 0.62);
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.2);
+}
+
+.icon-pill-btn--crown-host:hover {
+  background: rgba(251, 191, 36, 0.3);
+}
+
+.chat-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.chat-avatar-wrap--host {
+  margin-top: 8px;
+}
+
+.chat-host-crown {
+  position: absolute;
+  top: -13px;
+  left: 50%;
+  transform: translateX(-50%) rotate(-6deg);
+  font-size: 13px;
+  line-height: 1;
+  filter: drop-shadow(0 2px 5px rgba(251, 191, 36, 0.6));
+  pointer-events: none;
+  z-index: 2;
+}
+
+.chat-avatar--host {
+  border-color: rgba(251, 191, 36, 0.9) !important;
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.35), 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
 /* Admin-Only Live Voice Controls */
 .icon-pill-btn--voice-live {
   background: rgba(16, 185, 129, 0.22);

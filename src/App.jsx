@@ -78,6 +78,11 @@ export default function App() {
   const [crossfadeSec, setCrossfadeSec] = useState(6);
   const [nextPreview, setNextPreview] = useState(null);
   const [sleepEndsAt, setSleepEndsAt] = useState(null);
+  const [hostState, setHostState] = useState({
+    enabled: false,
+    hostId: null,
+    hostName: '',
+  });
   const [ambientLight, setAmbientLight] = useState(true);
   const [messages, setMessages] = useState([]);
   const [reactions, setReactions] = useState([]);
@@ -642,6 +647,11 @@ export default function App() {
       setCrossfadeSec(typeof room.crossfadeSec === 'number' ? room.crossfadeSec : 6);
       if (!isSilentRejoin) setNextPreview(null);
       setSleepEndsAt(room.sleepEndsAt || null);
+      setHostState({
+        enabled: Boolean(room.hostControlEnabled),
+        hostId: room.hostId || null,
+        hostName: room.hostName || '',
+      });
       setMessages(room.messages || []);
       setTypingMap({});
       setLobbyOpen(false);
@@ -669,6 +679,13 @@ export default function App() {
     });
     socket.on('sleep:updated', ({ sleepEndsAt: nextSleep }) => {
       setSleepEndsAt(nextSleep || null);
+    });
+    socket.on('room:host', ({ hostControlEnabled, hostId, hostName }) => {
+      setHostState({
+        enabled: Boolean(hostControlEnabled),
+        hostId: hostId || null,
+        hostName: hostName || '',
+      });
     });
     socket.on('room:error', (err) => showToast(err?.message || 'Room error'));
     socket.on('admin:avatars-changed', () => {
@@ -757,7 +774,24 @@ export default function App() {
   }, []);
 
   function handleCreateRoom(name) {
-    socketRef.current?.emit('room:create', { name });
+    let adminToken = '';
+    try {
+      adminToken = localStorage.getItem('a2sync_admin_token') || '';
+    } catch {
+      // Ignore
+    }
+    socketRef.current?.emit('room:create', { name, adminToken });
+  }
+
+  function handleTransferHost() {
+    if (!roomId || !hostState.enabled) return;
+    if (hostState.hostId !== self.id) return;
+    const target = participants.find((p) => p.id !== self.id);
+    if (!target) {
+      showToast('Wait for partner to join first');
+      return;
+    }
+    socketRef.current?.emit('room:transferHost', { roomId, targetId: target.id });
   }
 
   function handleJoinRoom(code, name) {
@@ -790,6 +824,10 @@ export default function App() {
   function handlePlayEmit(currentTime) {
     const rid = roomIdRef.current;
     if (!rid) return;
+    if (hostState.enabled && hostState.hostId && hostState.hostId !== self.id) {
+      showToast(`👑 Only ${hostState.hostName || 'the host'} controls play/pause`);
+      return;
+    }
     setPlayback((prev) => ({
       ...prev,
       isPlaying: true,
@@ -802,6 +840,10 @@ export default function App() {
   function handlePauseEmit(currentTime) {
     const rid = roomIdRef.current;
     if (!rid) return;
+    if (hostState.enabled && hostState.hostId && hostState.hostId !== self.id) {
+      showToast(`👑 Only ${hostState.hostName || 'the host'} controls play/pause`);
+      return;
+    }
     setPlayback((prev) => ({
       ...prev,
       isPlaying: false,
@@ -814,6 +856,10 @@ export default function App() {
   function handleSeekEmit(currentTime) {
     const rid = roomIdRef.current;
     if (!rid) return;
+    if (hostState.enabled && hostState.hostId && hostState.hostId !== self.id) {
+      showToast(`👑 Only ${hostState.hostName || 'the host'} controls play/pause`);
+      return;
+    }
     socketRef.current?.emit('player:seek', {
       roomId: rid,
       currentTime,
@@ -931,14 +977,20 @@ export default function App() {
     .filter(([id]) => id !== self.id)
     .map(([, name]) => name);
 
+  const hasPlaybackControl =
+    !hostState.enabled || !hostState.hostId || hostState.hostId === self.id;
+
   return (
     <div className="app-shell">
       <Snowfall />
       <Navbar
         roomId={roomId}
         participants={participants}
+        selfId={self.id}
         selfName={self.name}
         adminState={adminState}
+        hostState={hostState}
+        onTransferHost={handleTransferHost}
         vibeMode={vibeMode}
         voiceActive={voice.voiceActive}
         voiceConnecting={voice.connecting}
@@ -958,6 +1010,8 @@ export default function App() {
           selfId={self.id}
           participants={participants}
           adminUnlocked={adminState.unlocked}
+          hasPlaybackControl={hasPlaybackControl}
+          hostName={hostState.enabled ? hostState.hostName : ''}
           isCurrentLiked={Boolean(
             playback?.videoId && adminLikes.some((x) => x.videoId && x.videoId === playback.videoId)
           )}
@@ -1001,6 +1055,7 @@ export default function App() {
           adminProfiles={adminState.profiles}
           adminUnlocked={adminState.unlocked}
           adminAvatars={adminAvatars}
+          hostName={hostState.enabled ? hostState.hostName : ''}
           likedSongs={adminLikes}
           onPlayLikedItem={handlePlayLikedItem}
           onQueueLikedItem={handleQueueLikedItem}
