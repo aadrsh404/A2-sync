@@ -1760,6 +1760,7 @@ app.post('/api/admin/likes/import-spotify', requireAdmin, async (req, res) => {
 // Admin-Only Profile Avatars (slots: 'primary' & 'secondary', zero public leaks)
 // ---------------------------------------------------------------------------
 const ADMIN_AVATARS_FILE = path.join(ADMIN_LIKES_DIR, 'admin-avatars.json');
+const ADMIN_AVATARS_SEED_FILE = path.join(__dirname, 'admin-avatars-seed.json');
 const SAFE_AVATAR_RE = /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const MAX_AVATAR_LENGTH = 15500; // Fits safely inside global 16kb JSON limit (~11kb compressed JPEG)
 
@@ -1772,15 +1773,27 @@ function sanitizeAvatarDataUrl(raw) {
 }
 
 function loadAdminAvatars() {
+  let seed = { primary: '', secondary: '' };
   try {
-    if (!fs.existsSync(ADMIN_AVATARS_FILE)) return { primary: '', secondary: '' };
+    if (fs.existsSync(ADMIN_AVATARS_SEED_FILE)) {
+      const parsedSeed = JSON.parse(fs.readFileSync(ADMIN_AVATARS_SEED_FILE, 'utf8'));
+      seed = {
+        primary: sanitizeAvatarDataUrl(parsedSeed?.primary) || '',
+        secondary: sanitizeAvatarDataUrl(parsedSeed?.secondary) || '',
+      };
+    }
+  } catch {
+    // Ignore malformed seed file
+  }
+  try {
+    if (!fs.existsSync(ADMIN_AVATARS_FILE)) return seed;
     const parsed = JSON.parse(fs.readFileSync(ADMIN_AVATARS_FILE, 'utf8'));
     return {
-      primary: sanitizeAvatarDataUrl(parsed?.primary) || '',
-      secondary: sanitizeAvatarDataUrl(parsed?.secondary) || '',
+      primary: sanitizeAvatarDataUrl(parsed?.primary) || seed.primary,
+      secondary: sanitizeAvatarDataUrl(parsed?.secondary) || seed.secondary,
     };
   } catch {
-    return { primary: '', secondary: '' };
+    return seed;
   }
 }
 
