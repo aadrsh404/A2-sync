@@ -215,8 +215,8 @@ const io = new Server(server, {
     methods: ['GET', 'POST'],
   },
   maxHttpBufferSize: 32 * 1024, // 32KB max Socket.io payload
-  pingInterval: 10000,
-  pingTimeout: 15000,
+  pingInterval: 25000, // Resilient heartbeat for movie streaming & mobile tabs
+  pingTimeout: 60000,  // Prevent false disconnect/rejoin loops on brief network stalls
   perMessageDeflate: false, // Lower CPU & latency for tiny sync packets
 });
 
@@ -380,6 +380,7 @@ function getOrCreateRoom(roomId) {
       history: [],
       titleHistory: [],
       voicePeers: new Map(),
+      pendingLeaves: new Map(),
       radioMode: true,
       crossfadeSec: 6,
       prefetchedNext: null,
@@ -1985,20 +1986,53 @@ io.on('connection', (socket) => {
     return checkSocketRate(socketRateBuckets, bucket, windowMs, max);
   }
 
-  function leaveCurrentRoom() {
+  function leaveCurrentRoom({ isDisconnect = false } = {}) {
     if (!activeRoomId) return;
-    const room = rooms.get(activeRoomId);
+    const leavingRoomId = activeRoomId;
+    const room = rooms.get(leavingRoomId);
     if (room) {
       const leaving = room.participants.get(socket.id);
       room.participants.delete(socket.id);
       if (room.voicePeers && room.voicePeers.has(socket.id)) {
         room.voicePeers.delete(socket.id);
-        socket.to(activeRoomId).emit('voice:peer-left', { id: socket.id });
+        socket.to(leavingRoomId).emit('voice:peer-left', { id: socket.id });
       }
-      socket.leave(activeRoomId);
+      socket.leave(leavingRoomId);
+
       if (leaving) {
-        io.to(activeRoomId).emit('room:participants', serializeParticipants(room));
-        pushSystemMessage(room, `${leaving.name} left the room.`);
+        const pendingKey = leaving.name.toLowerCase();
+        if (!room.pendingLeaves) room.pendingLeaves = new Map();
+
+        if (isDisconnect) {
+          // Grace period (12s): absorb brief Wi-Fi/5G/movie-buffering blips without left/join spam!
+          const existingTimer = room.pendingLeaves.get(pendingKey);
+          if (existingTimer) clearTimeout(existingTimer);
+
+          const timer = setTimeout(() => {
+            const liveRoom = rooms.get(leavingRoomId);
+            if (!liveRoom) return;
+            if (liveRoom.pendingLeaves?.get(pendingKey) !== timer) return;
+            liveRoom.pendingLeaves.delete(pendingKey);
+            // Only announce left if the user hasn't reconnected under the same name
+            const stillPresent = Array.from(liveRoom.participants.values()).some(
+              (p) => p.name.toLowerCase() === pendingKey
+            );
+            if (!stillPresent) {
+              io.to(leavingRoomId).emit('room:participants', serializeParticipants(liveRoom));
+              pushSystemMessage(liveRoom, `${leaving.name} left the room.`);
+            }
+          }, 12000);
+          room.pendingLeaves.set(pendingKey, timer);
+        } else {
+          // Explicit Leave button: notify immediately
+          const existingTimer = room.pendingLeaves.get(pendingKey);
+          if (existingTimer) {
+            clearTimeout(existingTimer);
+            room.pendingLeaves.delete(pendingKey);
+          }
+          io.to(leavingRoomId).emit('room:participants', serializeParticipants(room));
+          pushSystemMessage(room, `${leaving.name} left the room.`);
+        }
       }
       if (room.participants.size === 0) {
         room.emptyAt = Date.now();
@@ -2007,7 +2041,7 @@ io.on('connection', (socket) => {
     activeRoomId = null;
   }
 
-  function joinRoomInternal(roomId, name, isCreate = false) {
+  function joinRoomInternal(roomId, name, isCreate = false, isRejoin = false) {
     const targetCode = normalizeRoomCode(roomId);
     const existed = rooms.has(targetCode);
     if (!existed && rooms.size >= MAX_ROOMS) {
@@ -2026,9 +2060,18 @@ io.on('connection', (socket) => {
         return;
       }
     }
-    leaveCurrentRoom();
+    leaveCurrentRoom({ isDisconnect: false });
     const room = getOrCreateRoom(targetCode);
     const cleanName = sanitizeName(name);
+    const pendingKey = cleanName.toLowerCase();
+    if (!room.pendingLeaves) room.pendingLeaves = new Map();
+    const pendingTimer = room.pendingLeaves.get(pendingKey);
+    const absorbedReconnect = Boolean(pendingTimer) || isRejoin;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      room.pendingLeaves.delete(pendingKey);
+    }
+
     const device = detectDevice(socket.handshake.headers?.['user-agent'] || '');
     const participant = {
       id: socket.id,
@@ -2045,23 +2088,28 @@ io.on('connection', (socket) => {
     if (isCreate || !existed) {
       adminStats.totalRoomsCreated += 1;
     }
-    adminStats.totalJoins += 1;
-    logActivity({
-      type: isCreate ? 'create' : 'join',
-      roomId: room.id,
-      name: cleanName,
-      detail: isCreate ? 'Created room' : 'Joined room',
-      device,
-    });
+    if (!absorbedReconnect) {
+      adminStats.totalJoins += 1;
+      logActivity({
+        type: isCreate ? 'create' : 'join',
+        roomId: room.id,
+        name: cleanName,
+        detail: isCreate ? 'Created room' : 'Joined room',
+        device,
+      });
+    }
 
     socket.emit('room:joined', {
       room: serializeRoom(room),
       self: { id: socket.id, name: cleanName },
       serverTime: Date.now(),
+      reconnected: absorbedReconnect,
     });
 
     socket.to(room.id).emit('room:participants', serializeParticipants(room));
-    pushSystemMessage(room, `${cleanName} joined the live sync.`);
+    if (!absorbedReconnect) {
+      pushSystemMessage(room, `${cleanName} joined the live sync.`);
+    }
   }
 
   // Clock calibration for tight cross-device sync
@@ -2093,11 +2141,11 @@ io.on('connection', (socket) => {
       socket.emit('room:error', { message: 'Please enter a valid room code.' });
       return;
     }
-    joinRoomInternal(code, payload.name || 'Guest', false);
+    joinRoomInternal(code, payload.name || 'Guest', false, Boolean(payload.rejoin));
   });
 
   socket.on('room:leave', () => {
-    leaveCurrentRoom();
+    leaveCurrentRoom({ isDisconnect: false });
     socket.emit('room:left');
   });
 
@@ -2801,7 +2849,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
-    leaveCurrentRoom();
+    leaveCurrentRoom({ isDisconnect: true });
   });
 });
 

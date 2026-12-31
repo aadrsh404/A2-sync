@@ -510,6 +510,7 @@ export default function App() {
         socket.emit('room:join', {
           roomId: lastRoomRef.current.roomId,
           name: lastRoomRef.current.name,
+          rejoin: true,
         });
       }
     });
@@ -518,17 +519,25 @@ export default function App() {
       setConnected(false);
     });
 
-    socket.on('room:joined', ({ room, self: joinedSelf, serverTime }) => {
+    socket.on('room:joined', ({ room, self: joinedSelf, serverTime, reconnected }) => {
       if (serverTime) setClockOffset(serverTime - Date.now());
+      const isSilentRejoin = Boolean(reconnected) && roomIdRef.current === room.id;
       setRoomId(room.id);
       setSelf(joinedSelf);
       setParticipants(room.participants || []);
-      setPlayback({ ...room.playback, _forceSeek: true });
+      setPlayback((prev) => {
+        const sameVideo = prev.videoId && prev.videoId === room.playback?.videoId;
+        // On silent reconnect while watching the same movie/song, avoid force-seeking/reloading!
+        return {
+          ...room.playback,
+          _forceSeek: isSilentRejoin && sameVideo ? false : true,
+        };
+      });
       setPlaybackVersion((v) => v + 1);
       setQueue(room.queue || []);
       setRadioMode(room.radioMode !== false);
       setCrossfadeSec(typeof room.crossfadeSec === 'number' ? room.crossfadeSec : 6);
-      setNextPreview(null);
+      if (!isSilentRejoin) setNextPreview(null);
       setSleepEndsAt(room.sleepEndsAt || null);
       setMessages(room.messages || []);
       setTypingMap({});
@@ -540,7 +549,9 @@ export default function App() {
       } catch {
         // Ignore
       }
-      showToast(`Joined room ${room.id}`);
+      if (!isSilentRejoin) {
+        showToast(`Joined room ${room.id}`);
+      }
     });
 
     socket.on('room:participants', (list) => setParticipants(list || []));
