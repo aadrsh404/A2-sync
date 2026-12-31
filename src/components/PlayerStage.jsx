@@ -154,6 +154,9 @@ export default function PlayerStage({
   const [deckOpacities, setDeckOpacities] = useState([1, 0]);
   const [isCrossfading, setIsCrossfading] = useState(false);
   const [visualDissolve, setVisualDissolve] = useState(false);
+  const [bufferedPct, setBufferedPct] = useState(0);
+  const [videoBuffering, setVideoBuffering] = useState(false);
+  const videoStallTimerRef = useRef(null);
 
   playbackRef.current = playback;
   clockOffsetRef.current = clockOffset;
@@ -778,7 +781,31 @@ export default function PlayerStage({
             });
           }
           if (!cancelled && window.Hls?.isSupported()) {
-            const hls = new window.Hls();
+            const hls = new window.Hls({
+              enableWorker: true,
+              lowLatencyMode: false,
+              startFragPrefetch: true,
+              maxBufferLength: 60,        // Keep 60s buffered ahead at all times
+              maxMaxBufferLength: 180,    // Allow up to 3 minutes ahead when bandwidth is fast
+              maxBufferSize: 120 * 1000 * 1000,
+              backBufferLength: 30,
+            });
+            hls.on(window.Hls.Events.ERROR, (_evt, data) => {
+              if (!data?.fatal) return;
+              if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+                try {
+                  hls.startLoad();
+                } catch {
+                  // Ignore
+                }
+              } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+                try {
+                  hls.recoverMediaError();
+                } catch {
+                  // Ignore
+                }
+              }
+            });
             hls.loadSource(playback.mediaUrl);
             hls.attachMedia(video);
             hlsRef.current = hls;
@@ -790,7 +817,10 @@ export default function PlayerStage({
       }
 
       if (!cancelled) {
+        setBufferedPct(0);
+        setVideoBuffering(false);
         video.src = playback.mediaUrl;
+        video.load();
       }
     };
 
@@ -798,6 +828,10 @@ export default function PlayerStage({
 
     return () => {
       cancelled = true;
+      if (videoStallTimerRef.current) {
+        clearTimeout(videoStallTimerRef.current);
+        videoStallTimerRef.current = null;
+      }
       if (hlsRef.current) {
         try {
           hlsRef.current.destroy();
@@ -1087,42 +1121,113 @@ export default function PlayerStage({
 
             {/* Direct MP4 / WebM / HLS (.m3u8) Synced Movie Player */}
             {hasTrack && isNativeVideo && (
-              <video
-                ref={videoElRef}
-                className="movie-video-el"
-                controls
-                playsInline
-                preload="metadata"
-                onPlay={(e) => {
-                  setLocalPlaying(true);
-                  if (!suppressEmitRef.current && !playbackRef.current?.isPlaying) {
-                    onPlayEmit(Number(e.currentTarget.currentTime || 0));
-                  }
-                }}
-                onPause={(e) => {
-                  setLocalPlaying(false);
-                  if (!suppressEmitRef.current && playbackRef.current?.isPlaying) {
-                    onPauseEmit(Number(e.currentTarget.currentTime || 0));
-                  }
-                }}
-                onSeeked={(e) => {
-                  if (!suppressEmitRef.current) {
-                    onSeekEmit(Number(e.currentTarget.currentTime || 0));
-                  }
-                }}
-                onTimeUpdate={(e) => {
-                  const t = Number(e.currentTarget.currentTime || 0);
-                  const d = Number(e.currentTarget.duration || 0);
-                  if (Number.isFinite(d) && d > 0) setDuration(d);
-                  if (!isDragging) {
-                    setLocalTime(t);
-                    onTimeTick?.(t);
-                  }
-                }}
-                onEnded={() => {
-                  if (playback?.videoId) onEndedEmit(playback.videoId);
-                }}
-              />
+              <>
+                <video
+                  ref={videoElRef}
+                  className="movie-video-el"
+                  controls
+                  playsInline
+                  preload="auto"
+                  onLoadedMetadata={(e) => {
+                    const d = Number(e.currentTarget.duration || 0);
+                    if (Number.isFinite(d) && d > 0) setDuration(d);
+                  }}
+                  onProgress={(e) => {
+                    const v = e.currentTarget;
+                    const d = Number(v.duration || 0);
+                    if (!Number.isFinite(d) || d <= 0 || !v.buffered?.length) return;
+                    const cur = Number(v.currentTime || 0);
+                    let end = 0;
+                    for (let i = 0; i < v.buffered.length; i++) {
+                      const s = v.buffered.start(i);
+                      const en = v.buffered.end(i);
+                      if (s <= cur + 2 && en > end) end = en;
+                    }
+                    if (!end) end = v.buffered.end(v.buffered.length - 1);
+                    setBufferedPct(Math.min(100, Math.max(0, (end / d) * 100)));
+                  }}
+                  onWaiting={() => {
+                    setVideoBuffering(true);
+                    if (videoStallTimerRef.current) clearTimeout(videoStallTimerRef.current);
+                    videoStallTimerRef.current = setTimeout(() => {
+                      const v = videoElRef.current;
+                      if (v && playbackRef.current?.isPlaying && v.readyState < 3) {
+                        v.play?.().catch(() => {});
+                      }
+                    }, 3500);
+                  }}
+                  onStalled={() => {
+                    setVideoBuffering(true);
+                    if (videoStallTimerRef.current) clearTimeout(videoStallTimerRef.current);
+                    videoStallTimerRef.current = setTimeout(() => {
+                      const v = videoElRef.current;
+                      if (v && playbackRef.current?.isPlaying) {
+                        v.play?.().catch(() => {});
+                      }
+                    }, 3500);
+                  }}
+                  onCanPlay={() => {
+                    setVideoBuffering(false);
+                    if (videoStallTimerRef.current) {
+                      clearTimeout(videoStallTimerRef.current);
+                      videoStallTimerRef.current = null;
+                    }
+                  }}
+                  onPlaying={() => {
+                    setVideoBuffering(false);
+                    if (videoStallTimerRef.current) {
+                      clearTimeout(videoStallTimerRef.current);
+                      videoStallTimerRef.current = null;
+                    }
+                  }}
+                  onPlay={(e) => {
+                    setLocalPlaying(true);
+                    if (!suppressEmitRef.current && !playbackRef.current?.isPlaying) {
+                      onPlayEmit(Number(e.currentTarget.currentTime || 0));
+                    }
+                  }}
+                  onPause={(e) => {
+                    setLocalPlaying(false);
+                    if (!suppressEmitRef.current && playbackRef.current?.isPlaying) {
+                      onPauseEmit(Number(e.currentTarget.currentTime || 0));
+                    }
+                  }}
+                  onSeeked={(e) => {
+                    if (!suppressEmitRef.current) {
+                      onSeekEmit(Number(e.currentTarget.currentTime || 0));
+                    }
+                  }}
+                  onTimeUpdate={(e) => {
+                    const v = e.currentTarget;
+                    const t = Number(v.currentTime || 0);
+                    const d = Number(v.duration || 0);
+                    if (Number.isFinite(d) && d > 0) {
+                      setDuration(d);
+                      if (v.buffered?.length) {
+                        let end = 0;
+                        for (let i = 0; i < v.buffered.length; i++) {
+                          if (v.buffered.start(i) <= t + 2 && v.buffered.end(i) > end) {
+                            end = v.buffered.end(i);
+                          }
+                        }
+                        if (end) setBufferedPct(Math.min(100, Math.max(0, (end / d) * 100)));
+                      }
+                    }
+                    if (!isDragging) {
+                      setLocalTime(t);
+                      onTimeTick?.(t);
+                    }
+                  }}
+                  onEnded={() => {
+                    if (playback?.videoId) onEndedEmit(playback.videoId);
+                  }}
+                />
+                {videoBuffering && playback.isPlaying && (
+                  <div className="crossfade-badge" aria-live="polite">
+                    <span>Buffering…</span>
+                  </div>
+                )}
+              </>
             )}
 
             {/* Google Drive / Vimeo / Embed IFrame Movie Player */}
@@ -1453,6 +1558,17 @@ export default function PlayerStage({
                     min={0}
                     max={Math.floor(duration)}
                     value={Math.min(Math.floor(localTime), Math.floor(duration))}
+                    style={
+                      isNativeVideo && duration > 0
+                        ? {
+                            background: (() => {
+                              const played = Math.min(100, Math.max(0, (localTime / duration) * 100));
+                              const buf = Math.max(played, bufferedPct);
+                              return `linear-gradient(to right, var(--rose) 0%, var(--rose) ${played}%, rgba(56, 189, 248, 0.45) ${played}%, rgba(56, 189, 248, 0.45) ${buf}%, rgba(255, 255, 255, 0.14) ${buf}%, rgba(255, 255, 255, 0.14) 100%)`;
+                            })(),
+                          }
+                        : undefined
+                    }
                     onChange={(e) => {
                       setIsDragging(true);
                       setLocalTime(Number(e.target.value));
