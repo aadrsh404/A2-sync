@@ -12,48 +12,9 @@ import {
   Activity,
   RefreshCw,
   ArrowLeft,
-  Camera,
   X,
 } from 'lucide-react';
 import Snowfall from './Snowfall.jsx';
-
-/**
- * Center-crops and compresses any chosen image into a crisp 128x128 JPEG data URL
- * guaranteed to stay under 14.5KB so it uploads instantaneously & securely.
- */
-function compressAvatarFile(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read file.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Invalid image file.'));
-      img.onload = () => {
-        const size = 128;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        const minSide = Math.min(img.width, img.height);
-        const sx = (img.width - minSide) / 2;
-        const sy = (img.height - minSide) / 2;
-        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-
-        const qualities = [0.76, 0.62, 0.48, 0.36, 0.25];
-        for (const q of qualities) {
-          const out = canvas.toDataURL('image/jpeg', q);
-          if (out.length <= 14800) {
-            resolve(out);
-            return;
-          }
-        }
-        resolve(canvas.toDataURL('image/jpeg', 0.2));
-      };
-      img.src = String(reader.result || '');
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 export default function LobbyModal({
   isOpen,
@@ -61,8 +22,6 @@ export default function LobbyModal({
   initialRoomCode,
   selfName,
   adminState,
-  adminAvatars,
-  onSaveAvatar,
   onAdminUnlock,
   onAdminLock,
   onFetchStats,
@@ -83,27 +42,6 @@ export default function LobbyModal({
   const [pinError, setPinError] = useState('');
   const [pinBusy, setPinBusy] = useState(false);
   const pinInputRef = useRef(null);
-  const avatarFilePrimaryRef = useRef(null);
-  const avatarFileSecondaryRef = useRef(null);
-  const [avatarBusySlot, setAvatarBusySlot] = useState('');
-
-  async function handleAvatarPick(slot, event) {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    setAvatarBusySlot(slot);
-    try {
-      const dataUrl = await compressAvatarFile(file);
-      const res = await onSaveAvatar?.(slot, dataUrl);
-      if (!res?.ok) {
-        onToast?.(res?.error || 'Could not upload photo');
-      }
-    } catch (err) {
-      onToast?.(err?.message || 'Could not process image');
-    } finally {
-      setAvatarBusySlot('');
-    }
-  }
 
   async function loadStats() {
     if (!onFetchStats) return;
@@ -458,65 +396,28 @@ export default function LobbyModal({
               {isUnlocked && profiles.length >= 2 && (
                 <div className="name-chips">
                   {profiles.slice(0, 2).map((profile, idx) => {
-                    const slot = idx === 1 ? 'secondary' : 'primary';
                     const active = normalized === profile.toLowerCase();
                     const isSecond = idx === 1;
-                    const avatarUrl = adminAvatars?.[slot] || '';
-                    const fileRef = isSecond ? avatarFileSecondaryRef : avatarFilePrimaryRef;
-                    const busy = avatarBusySlot === slot;
                     return (
-                      <div className="profile-chip-col" key={profile}>
-                        <button
-                          type="button"
-                          className={`name-chip name-chip--with-avatar ${
-                            isSecond ? 'name-chip--secondary' : ''
-                          } ${active ? 'name-chip--active' : ''}`}
-                          onClick={() => setName(profile)}
-                        >
-                          <span
-                            className={`profile-chip-avatar ${
-                              isSecond ? 'profile-chip-avatar--secondary' : 'profile-chip-avatar--primary'
-                            }`}
-                          >
-                            {avatarUrl ? (
-                              <img src={avatarUrl} alt={profile} />
-                            ) : (
-                              <span>{profile.charAt(0).toUpperCase()}</span>
-                            )}
-                          </span>
-                          <span>{profile}</span>
-                        </button>
-                        <div className="profile-photo-actions">
-                          <input
-                            ref={fileRef}
-                            type="file"
-                            accept="image/*"
-                            style={{ display: 'none' }}
-                            onChange={(e) => handleAvatarPick(slot, e)}
+                      <button
+                        key={profile}
+                        type="button"
+                        className={`name-chip ${isSecond ? 'name-chip--secondary' : ''} ${
+                          active ? 'name-chip--active' : ''
+                        }`}
+                        onClick={() => setName(profile)}
+                      >
+                        {isSecond ? (
+                          <Heart
+                            size={14}
+                            color="#fb7185"
+                            fill={active ? '#fb7185' : 'none'}
                           />
-                          <button
-                            type="button"
-                            className="profile-photo-btn"
-                            disabled={busy}
-                            onClick={() => fileRef.current?.click()}
-                            title={`Set ${profile}'s chat photo`}
-                          >
-                            <Camera size={11} />
-                            <span>{busy ? 'Saving…' : avatarUrl ? 'Change' : 'Photo'}</span>
-                          </button>
-                          {avatarUrl && (
-                            <button
-                              type="button"
-                              className="profile-photo-remove"
-                              onClick={() => onSaveAvatar?.(slot, '')}
-                              title={`Remove ${profile}'s photo`}
-                              aria-label={`Remove ${profile}'s photo`}
-                            >
-                              <X size={10} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
+                        ) : (
+                          <Sparkles size={14} color="#38bdf8" />
+                        )}
+                        {profile}
+                      </button>
                     );
                   })}
                 </div>

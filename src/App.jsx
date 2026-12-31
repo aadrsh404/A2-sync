@@ -1031,8 +1031,6 @@ export default function App() {
         initialRoomCode={urlRoom}
         selfName={self.name}
         adminState={adminState}
-        adminAvatars={adminAvatars}
-        onSaveAvatar={handleSaveAvatar}
         onAdminUnlock={handleAdminUnlock}
         onAdminLock={handleAdminLock}
         onFetchStats={handleFetchAdminStats}
