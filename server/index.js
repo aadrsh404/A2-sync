@@ -1757,6 +1757,88 @@ app.post('/api/admin/likes/import-spotify', requireAdmin, async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
+// Admin-Only Profile Avatars (slots: 'primary' & 'secondary', zero public leaks)
+// ---------------------------------------------------------------------------
+const ADMIN_AVATARS_FILE = path.join(ADMIN_LIKES_DIR, 'admin-avatars.json');
+const SAFE_AVATAR_RE = /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const MAX_AVATAR_LENGTH = 15500; // Fits safely inside global 16kb JSON limit (~11kb compressed JPEG)
+
+function sanitizeAvatarDataUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (s.length > MAX_AVATAR_LENGTH) return null;
+  if (!SAFE_AVATAR_RE.test(s)) return null;
+  return s;
+}
+
+function loadAdminAvatars() {
+  try {
+    if (!fs.existsSync(ADMIN_AVATARS_FILE)) return { primary: '', secondary: '' };
+    const parsed = JSON.parse(fs.readFileSync(ADMIN_AVATARS_FILE, 'utf8'));
+    return {
+      primary: sanitizeAvatarDataUrl(parsed?.primary) || '',
+      secondary: sanitizeAvatarDataUrl(parsed?.secondary) || '',
+    };
+  } catch {
+    return { primary: '', secondary: '' };
+  }
+}
+
+let adminAvatars = loadAdminAvatars();
+
+function saveAdminAvatars() {
+  try {
+    if (!fs.existsSync(ADMIN_LIKES_DIR)) {
+      fs.mkdirSync(ADMIN_LIKES_DIR, { recursive: true });
+    }
+    const tmp = `${ADMIN_AVATARS_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(adminAvatars, null, 2), 'utf8');
+    fs.renameSync(tmp, ADMIN_AVATARS_FILE);
+  } catch {
+    // Ephemeral FS fallback keeps in-memory object alive + browser localStorage mirrors it
+  }
+}
+
+app.get('/api/admin/avatars', requireAdmin, (_req, res) => {
+  res.json({ ok: true, avatars: adminAvatars });
+});
+
+app.post('/api/admin/avatars', requireAdmin, (req, res) => {
+  const slot = req.body?.slot === 'secondary' ? 'secondary' : req.body?.slot === 'primary' ? 'primary' : '';
+  if (!slot) {
+    return res.status(400).json({ ok: false, error: 'Invalid profile slot.' });
+  }
+  const clean = sanitizeAvatarDataUrl(req.body?.dataUrl);
+  if (clean === null) {
+    return res.status(400).json({ ok: false, error: 'Invalid or oversized image.' });
+  }
+  adminAvatars[slot] = clean;
+  saveAdminAvatars();
+  // Notify only via an empty ping so unlocked admin clients re-fetch with their Bearer token
+  io.emit('admin:avatars-changed');
+  res.json({ ok: true, avatars: adminAvatars });
+});
+
+app.post('/api/admin/avatars/sync', requireAdmin, (req, res) => {
+  const incoming = req.body?.avatars || {};
+  let changed = false;
+  for (const slot of ['primary', 'secondary']) {
+    if (!adminAvatars[slot] && incoming[slot]) {
+      const clean = sanitizeAvatarDataUrl(incoming[slot]);
+      if (clean) {
+        adminAvatars[slot] = clean;
+        changed = true;
+      }
+    }
+  }
+  if (changed) {
+    saveAdminAvatars();
+    io.emit('admin:avatars-changed');
+  }
+  res.json({ ok: true, avatars: adminAvatars });
+});
+
+// ---------------------------------------------------------------------------
 // REST API
 // ---------------------------------------------------------------------------
 app.get('/api/health', (_req, res) => {

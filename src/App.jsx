@@ -55,6 +55,9 @@ export default function App() {
     profiles: [],
   });
   const [adminLikes, setAdminLikes] = useState([]);
+  const [adminAvatars, setAdminAvatars] = useState({ primary: '', secondary: '' });
+  const adminUnlockedRef = useRef(false);
+  adminUnlockedRef.current = adminState.unlocked;
   const [participants, setParticipants] = useState([]);
   const [typingMap, setTypingMap] = useState({});
   const [playback, setPlayback] = useState({
@@ -145,6 +148,103 @@ export default function App() {
     }
   }
 
+  function readLocalAvatarsBackup() {
+    try {
+      const raw = localStorage.getItem('a2sync_admin_avatars');
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && typeof parsed === 'object') {
+        return {
+          primary: typeof parsed.primary === 'string' ? parsed.primary : '',
+          secondary: typeof parsed.secondary === 'string' ? parsed.secondary : '',
+        };
+      }
+    } catch {
+      // Ignore
+    }
+    return { primary: '', secondary: '' };
+  }
+
+  function saveLocalAvatarsBackup(avatars) {
+    try {
+      localStorage.setItem(
+        'a2sync_admin_avatars',
+        JSON.stringify({
+          primary: avatars?.primary || '',
+          secondary: avatars?.secondary || '',
+        })
+      );
+    } catch {
+      // Ignore
+    }
+  }
+
+  async function loadAdminAvatars(tokenOverride = '') {
+    try {
+      const token = tokenOverride || localStorage.getItem('a2sync_admin_token') || '';
+      if (!token) return;
+      const res = await fetch('/api/admin/avatars', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok || !data.avatars) return;
+      const serverAvatars = {
+        primary: data.avatars.primary || '',
+        secondary: data.avatars.secondary || '',
+      };
+      const backup = readLocalAvatarsBackup();
+      if (
+        (!serverAvatars.primary && backup.primary) ||
+        (!serverAvatars.secondary && backup.secondary)
+      ) {
+        const syncRes = await fetch('/api/admin/avatars/sync', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ avatars: backup }),
+        });
+        const syncData = await syncRes.json().catch(() => ({}));
+        if (syncRes.ok && syncData?.avatars) {
+          setAdminAvatars(syncData.avatars);
+          saveLocalAvatarsBackup(syncData.avatars);
+          return;
+        }
+      }
+      setAdminAvatars(serverAvatars);
+      saveLocalAvatarsBackup(serverAvatars);
+    } catch {
+      setAdminAvatars(readLocalAvatarsBackup());
+    }
+  }
+
+  async function handleSaveAvatar(slot, dataUrl) {
+    if (!adminState.unlocked || (slot !== 'primary' && slot !== 'secondary')) {
+      return { ok: false, error: 'Unlock admin mode first.' };
+    }
+    try {
+      const token = localStorage.getItem('a2sync_admin_token') || '';
+      const res = await fetch('/api/admin/avatars', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ slot, dataUrl: dataUrl || '' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok || !data.avatars) {
+        return { ok: false, error: data?.error || 'Could not save photo.' };
+      }
+      setAdminAvatars(data.avatars);
+      saveLocalAvatarsBackup(data.avatars);
+      showToast(dataUrl ? 'Profile photo updated' : 'Profile photo removed');
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Network error.' };
+    }
+  }
+
   // Silently restore unlocked private mode via Authorization Bearer header (never query string)
   useEffect(() => {
     try {
@@ -162,6 +262,7 @@ export default function App() {
               profiles: Array.isArray(data.profiles) ? data.profiles : [],
             });
             loadAdminLikes(savedToken);
+            loadAdminAvatars(savedToken);
           } else {
             localStorage.removeItem('a2sync_admin_token');
           }
@@ -194,6 +295,7 @@ export default function App() {
         // Ignore
       }
       loadAdminLikes(data.token || '');
+      loadAdminAvatars(data.token || '');
       showToast('Unlocked');
       return { ok: true, profiles: data.profiles || [] };
     } catch {
@@ -230,6 +332,7 @@ export default function App() {
     }
     setAdminState({ unlocked: false, brandCredit: '', profiles: [] });
     setAdminLikes([]);
+    setAdminAvatars({ primary: '', secondary: '' });
     showToast('Locked');
   }
 
@@ -568,6 +671,9 @@ export default function App() {
       setSleepEndsAt(nextSleep || null);
     });
     socket.on('room:error', (err) => showToast(err?.message || 'Room error'));
+    socket.on('admin:avatars-changed', () => {
+      if (adminUnlockedRef.current) loadAdminAvatars();
+    });
 
     socket.on('player:state', ({ playback: nextPlayback, forceSeek, reason, actorId, crossfade }) => {
       if (!nextPlayback) return;
@@ -894,6 +1000,7 @@ export default function App() {
           typingUsers={typingUsers}
           adminProfiles={adminState.profiles}
           adminUnlocked={adminState.unlocked}
+          adminAvatars={adminAvatars}
           likedSongs={adminLikes}
           onPlayLikedItem={handlePlayLikedItem}
           onQueueLikedItem={handleQueueLikedItem}
@@ -924,6 +1031,8 @@ export default function App() {
         initialRoomCode={urlRoom}
         selfName={self.name}
         adminState={adminState}
+        adminAvatars={adminAvatars}
+        onSaveAvatar={handleSaveAvatar}
         onAdminUnlock={handleAdminUnlock}
         onAdminLock={handleAdminLock}
         onFetchStats={handleFetchAdminStats}

@@ -2654,6 +2654,132 @@ button {
   flex-shrink: 0;
 }
 
+/* Admin-Only Profile Avatars (Lobby picker + Chat bubbles) */
+.profile-chip-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+
+.name-chip--with-avatar {
+  width: 100%;
+  justify-content: center;
+  gap: 8px;
+}
+
+.profile-chip-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #f8fafc;
+  flex-shrink: 0;
+}
+
+.profile-chip-avatar--primary {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.45), rgba(99, 102, 241, 0.5));
+  border: 1.5px solid rgba(56, 189, 248, 0.65);
+}
+
+.profile-chip-avatar--secondary {
+  background: linear-gradient(135deg, rgba(251, 113, 133, 0.5), rgba(236, 72, 153, 0.48));
+  border: 1.5px solid rgba(251, 113, 133, 0.7);
+}
+
+.profile-chip-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.profile-photo-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.profile-photo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.profile-photo-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.profile-photo-remove {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fda4af;
+  background: rgba(251, 113, 133, 0.14);
+  border: 1px solid rgba(251, 113, 133, 0.3);
+}
+
+.chat-bubble-line {
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  max-width: 100%;
+}
+
+.chat-bubble-line--self {
+  flex-direction: row-reverse;
+}
+
+.chat-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #fff;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.chat-avatar--primary {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.55), rgba(99, 102, 241, 0.6));
+  border: 1.5px solid rgba(56, 189, 248, 0.6);
+}
+
+.chat-avatar--secondary {
+  background: linear-gradient(135deg, rgba(251, 113, 133, 0.6), rgba(236, 72, 153, 0.55));
+  border: 1.5px solid rgba(251, 113, 133, 0.65);
+}
+
+.chat-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 /* Admin-Only Live Voice Controls */
 .icon-pill-btn--voice-live {
   background: rgba(16, 185, 129, 0.22);

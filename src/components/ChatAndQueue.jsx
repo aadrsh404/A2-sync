@@ -37,6 +37,7 @@ export default function ChatAndQueue({
   typingUsers,
   adminProfiles,
   adminUnlocked = false,
+  adminAvatars = null,
   likedSongs = [],
   onPlayLikedItem,
   onQueueLikedItem,
@@ -383,8 +384,14 @@ export default function ChatAndQueue({
                 );
               }
               const isSelf = msg.senderId === selfId;
+              const firstProfile = String(adminProfiles?.[0] || '').toLowerCase();
               const secondProfile = String(adminProfiles?.[1] || '').toLowerCase();
-              const isSecondary = Boolean(secondProfile) && msg.sender?.toLowerCase() === secondProfile;
+              const senderLower = String(msg.sender || '').toLowerCase();
+              const isPrimaryProfile = Boolean(firstProfile) && senderLower === firstProfile;
+              const isSecondary = Boolean(secondProfile) && senderLower === secondProfile;
+              const avatarSlot = isSecondary ? 'secondary' : isPrimaryProfile ? 'primary' : '';
+              const avatarUrl = adminUnlocked && avatarSlot ? adminAvatars?.[avatarSlot] || '' : '';
+              const showChatAvatar = Boolean(adminUnlocked && avatarSlot);
               const reactionEntries = Object.entries(msg.reactions || {}).filter(
                 ([, names]) => Array.isArray(names) && names.length > 0
               );
@@ -398,7 +405,23 @@ export default function ChatAndQueue({
                 >
                   <span className="chat-sender">{msg.sender}</span>
 
-                  <div className="chat-bubble-wrap">
+                  <div className={`chat-bubble-line ${isSelf ? 'chat-bubble-line--self' : ''}`}>
+                    {showChatAvatar && (
+                      <div
+                        className={`chat-avatar ${
+                          isSecondary ? 'chat-avatar--secondary' : 'chat-avatar--primary'
+                        }`}
+                        title={msg.sender}
+                      >
+                        {avatarUrl ? (
+                          <img src={avatarUrl} alt={msg.sender} />
+                        ) : (
+                          <span>{String(msg.sender || '?').charAt(0).toUpperCase()}</span>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="chat-bubble-wrap">
                     <div className="chat-bubble">
                       {msg.replyTo && (
                         <div className="chat-quote">
@@ -452,6 +475,7 @@ export default function ChatAndQueue({
                         ))}
                       </div>
                     )}
+                    </div>
                   </div>
 
                   {reactionEntries.length > 0 && (
