@@ -718,6 +718,14 @@ export default function App() {
         hostName: hostName || '',
       });
     });
+    socket.on('player:dedication', ({ videoId, dedication }) => {
+      setPlayback((prev) =>
+        prev.videoId === videoId ? { ...prev, dedication: dedication || null } : prev
+      );
+      if (dedication?.text) {
+        showToast(`💌 Note from ${dedication.by || 'Partner'}`);
+      }
+    });
     socket.on('room:error', (err) => showToast(err?.message || 'Room error'));
     socket.on('admin:avatars-changed', () => {
       if (adminUnlockedRef.current) loadAdminAvatars();
@@ -937,6 +945,14 @@ export default function App() {
     socketRef.current?.emit('queue:playNext', { roomId });
   }
 
+  function handleDedicateSong(text) {
+    if (!roomId || !playback?.videoId) {
+      showToast('Play a song first to add a dedication note');
+      return;
+    }
+    socketRef.current?.emit('player:dedicate', { roomId, text });
+  }
+
   function handleToggleRadio() {
     if (!roomId) {
       setRadioMode((v) => !v);
@@ -1088,6 +1104,7 @@ export default function App() {
           onEndedEmit={handleEndedEmit}
           onNextEmit={handleNextEmit}
           onToggleRadio={handleToggleRadio}
+          onDedicate={handleDedicateSong}
           onSetCrossfade={handleSetCrossfade}
           onPrefetchNext={handlePrefetchNext}
           onSetSleepTimer={handleSetSleepTimer}

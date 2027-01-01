@@ -2405,6 +2405,7 @@ io.on('connection', (socket) => {
       ...track,
       isPlaying: track.sourceType === 'embed' ? true : payload.autoplay !== false,
       currentTime: 0,
+      dedication: null,
       updatedAt: Date.now(),
       updatedBy: sender,
     };
@@ -2506,6 +2507,27 @@ io.on('connection', (socket) => {
       actorId: socket.id,
       forceSeek: true,
     });
+  });
+
+  socket.on('player:dedicate', (payload = {}) => {
+    const room = getAuthorizedRoom(payload);
+    if (!room || !room.playback?.videoId) return;
+    if (!allowEvent('dedicate', 5000, 8)) return;
+    const sender = room.participants.get(socket.id)?.name || 'Someone';
+    const text = String(payload.text || '').trim().slice(0, 120);
+
+    room.playback.dedication = text
+      ? { text, by: sender, timestamp: Date.now() }
+      : null;
+    room.lastActiveAt = Date.now();
+
+    io.to(room.id).emit('player:dedication', {
+      videoId: room.playback.videoId,
+      dedication: room.playback.dedication,
+    });
+    if (text) {
+      pushSystemMessage(room, `💌 ${sender} dedicated this song: "${text}"`);
+    }
   });
 
   socket.on('player:ended', async (payload = {}) => {

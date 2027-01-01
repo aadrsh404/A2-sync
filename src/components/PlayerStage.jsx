@@ -14,6 +14,8 @@ import {
   Sun,
   Maximize2,
   Minimize2,
+  Mail,
+  X,
 } from 'lucide-react';
 import { formatTime, getThumbnailUrl, loadYouTubeAPI } from '../lib/youtube';
 import {
@@ -59,6 +61,11 @@ const STARTER_VIBES = [
 ];
 
 const QUICK_REACTIONS = ['❤️', '🔥', '🥹', '🎧', '✨'];
+const DEDICATION_PRESETS = [
+  'Our song 🫶',
+  'Listen to the lyrics ✨',
+  'Reminds me of you ❤️',
+];
 const SLEEP_OPTIONS = [15, 30, 60];
 const CROSSFADE_OPTIONS = [0, 3, 6, 8];
 const IS_IOS =
@@ -98,6 +105,7 @@ export default function PlayerStage({
   onEndedEmit,
   onNextEmit,
   onToggleRadio,
+  onDedicate,
   onSetCrossfade,
   onPrefetchNext,
   onSetSleepTimer,
@@ -148,6 +156,7 @@ export default function PlayerStage({
   const visualDissolveTimerRef = useRef(null);
   const sleepMenuRef = useRef(null);
   const crossfadeMenuRef = useRef(null);
+  const dedicateMenuRef = useRef(null);
 
   callbacksRef.current = { onPlayEmit, onPauseEmit, onEndedEmit, onPrefetchNext };
   crossfadeSecRef.current = crossfadeSec;
@@ -162,6 +171,9 @@ export default function PlayerStage({
   const [localPlaying, setLocalPlaying] = useState(false);
   const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
   const [crossfadeMenuOpen, setCrossfadeMenuOpen] = useState(false);
+  const [dedicateOpen, setDedicateOpen] = useState(false);
+  const [dedicateDraft, setDedicateDraft] = useState('');
+  const [dismissedDedicationTs, setDismissedDedicationTs] = useState(0);
   const [sleepRemaining, setSleepRemaining] = useState(0);
   const [activeDeckIdx, setActiveDeckIdx] = useState(0);
   const [deckOpacities, setDeckOpacities] = useState([1, 0]);
@@ -178,7 +190,12 @@ export default function PlayerStage({
     };
     document.addEventListener('fullscreenchange', onFsChange);
     document.addEventListener('webkitfullscreenchange', onFsChange);
-    return () => {
+    const activeDedication =
+    playback?.dedication?.text && playback.dedication.timestamp !== dismissedDedicationTs
+      ? playback.dedication
+      : null;
+
+  return () => {
       document.removeEventListener('fullscreenchange', onFsChange);
       document.removeEventListener('webkitfullscreenchange', onFsChange);
     };
@@ -497,10 +514,18 @@ export default function PlayerStage({
       if (crossfadeMenuRef.current && !crossfadeMenuRef.current.contains(e.target)) {
         setCrossfadeMenuOpen(false);
       }
+      if (dedicateMenuRef.current && !dedicateMenuRef.current.contains(e.target)) {
+        setDedicateOpen(false);
+      }
     }
     document.addEventListener('mousedown', handleOutside);
     document.addEventListener('touchstart', handleOutside);
-    return () => {
+    const activeDedication =
+    playback?.dedication?.text && playback.dedication.timestamp !== dismissedDedicationTs
+      ? playback.dedication
+      : null;
+
+  return () => {
       document.removeEventListener('mousedown', handleOutside);
       document.removeEventListener('touchstart', handleOutside);
     };
@@ -518,7 +543,12 @@ export default function PlayerStage({
     };
     tick();
     const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
+    const activeDedication =
+    playback?.dedication?.text && playback.dedication.timestamp !== dismissedDedicationTs
+      ? playback.dedication
+      : null;
+
+  return () => clearInterval(id);
   }, [sleepEndsAt]);
 
   function computeTargetTime(pb) {
@@ -755,7 +785,12 @@ export default function PlayerStage({
       })
       .catch(() => {});
 
-    return () => {
+    const activeDedication =
+    playback?.dedication?.text && playback.dedication.timestamp !== dismissedDedicationTs
+      ? playback.dedication
+      : null;
+
+  return () => {
       mounted = false;
       clearAutoPlayRetries();
       if (crossfadeIntervalRef.current) {
@@ -882,7 +917,12 @@ export default function PlayerStage({
 
     setupSource();
 
-    return () => {
+    const activeDedication =
+    playback?.dedication?.text && playback.dedication.timestamp !== dismissedDedicationTs
+      ? playback.dedication
+      : null;
+
+  return () => {
       cancelled = true;
       if (videoStallTimerRef.current) {
         clearTimeout(videoStallTimerRef.current);
@@ -1017,7 +1057,12 @@ export default function PlayerStage({
         // Ignore
       }
     }, 250);
-    return () => clearInterval(id);
+    const activeDedication =
+    playback?.dedication?.text && playback.dedication.timestamp !== dismissedDedicationTs
+      ? playback.dedication
+      : null;
+
+  return () => clearInterval(id);
   }, [isDragging]);
 
   useEffect(() => {
@@ -1159,6 +1204,11 @@ export default function PlayerStage({
       // Ignore if browser restricts fullscreen
     }
   }
+
+  const activeDedication =
+    playback?.dedication?.text && playback.dedication.timestamp !== dismissedDedicationTs
+      ? playback.dedication
+      : null;
 
   return (
     <div className="player-column">
@@ -1450,6 +1500,28 @@ export default function PlayerStage({
                 drawMode={drawMode}
                 onCloseDraw={onCloseDraw}
               />
+            )}
+
+            {/* Song Dedication Floating Card (top-left inside player) */}
+            {hasTrack && activeDedication && (
+              <div className="dedication-card" role="status" aria-live="polite">
+                <Mail size={12} className="dedication-card-icon" />
+                <div className="dedication-card-body">
+                  <span className="dedication-card-text">“{activeDedication.text}”</span>
+                  {activeDedication.by && (
+                    <span className="dedication-card-by">— {activeDedication.by}</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="dedication-card-close"
+                  onClick={() => setDismissedDedicationTs(activeDedication.timestamp)}
+                  title="Hide note"
+                  aria-label="Hide dedication note"
+                >
+                  <X size={11} />
+                </button>
+              </div>
             )}
 
             {/* Floating Reactions */}
@@ -1777,6 +1849,81 @@ export default function PlayerStage({
               >
                 <span>💖</span>
               </button>
+            </div>
+          )}
+
+          {hasTrack && (
+            <div className="sleep-wrap" ref={dedicateMenuRef}>
+              <button
+                type="button"
+                className={`moment-pill-btn dedicate-trigger-btn ${
+                  playback?.dedication?.text ? 'dedicate-trigger-btn--active' : ''
+                }`}
+                onClick={() => {
+                  setDedicateDraft(playback?.dedication?.text || '');
+                  setDedicateOpen((v) => !v);
+                }}
+                title="Dedicate this song with a note"
+                aria-label="Dedicate this song"
+              >
+                <Mail size={14} />
+              </button>
+              {dedicateOpen && (
+                <form
+                  className="sleep-popover dedicate-popover"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const clean = dedicateDraft.trim();
+                    onDedicate?.(clean);
+                    setDedicateOpen(false);
+                  }}
+                >
+                  <div className="sleep-title">Song Note</div>
+                  <div className="dedicate-presets">
+                    {DEDICATION_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        className="dedicate-preset-chip"
+                        onClick={() => {
+                          onDedicate?.(preset);
+                          setDedicateOpen(false);
+                        }}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    className="dedicate-input"
+                    value={dedicateDraft}
+                    onChange={(e) => setDedicateDraft(e.target.value)}
+                    placeholder="Write a 1-line note..."
+                    maxLength={120}
+                    autoFocus
+                  />
+                  <div className="dedicate-actions">
+                    {playback?.dedication?.text && (
+                      <button
+                        type="button"
+                        className="sleep-option sleep-option--off"
+                        style={{ gridColumn: 'auto', flex: 1 }}
+                        onClick={() => {
+                          onDedicate?.('');
+                          setDedicateDraft('');
+                          setDedicateOpen(false);
+                        }}
+                      >
+                        Clear
+                      </button>
+                    )}
+                    <button type="submit" className="dedicate-send-btn">
+                      Send Note
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           )}
         </div>
