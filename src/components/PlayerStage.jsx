@@ -190,12 +190,7 @@ export default function PlayerStage({
     };
     document.addEventListener('fullscreenchange', onFsChange);
     document.addEventListener('webkitfullscreenchange', onFsChange);
-    const activeDedication =
-    playback?.dedication?.text && playback.dedication.timestamp !== dismissedDedicationTs
-      ? playback.dedication
-      : null;
-
-  return () => {
+    return () => {
       document.removeEventListener('fullscreenchange', onFsChange);
       document.removeEventListener('webkitfullscreenchange', onFsChange);
     };
@@ -520,12 +515,7 @@ export default function PlayerStage({
     }
     document.addEventListener('mousedown', handleOutside);
     document.addEventListener('touchstart', handleOutside);
-    const activeDedication =
-    playback?.dedication?.text && playback.dedication.timestamp !== dismissedDedicationTs
-      ? playback.dedication
-      : null;
-
-  return () => {
+    return () => {
       document.removeEventListener('mousedown', handleOutside);
       document.removeEventListener('touchstart', handleOutside);
     };
@@ -543,12 +533,7 @@ export default function PlayerStage({
     };
     tick();
     const id = setInterval(tick, 1000);
-    const activeDedication =
-    playback?.dedication?.text && playback.dedication.timestamp !== dismissedDedicationTs
-      ? playback.dedication
-      : null;
-
-  return () => clearInterval(id);
+    return () => clearInterval(id);
   }, [sleepEndsAt]);
 
   function computeTargetTime(pb) {
@@ -785,12 +770,7 @@ export default function PlayerStage({
       })
       .catch(() => {});
 
-    const activeDedication =
-    playback?.dedication?.text && playback.dedication.timestamp !== dismissedDedicationTs
-      ? playback.dedication
-      : null;
-
-  return () => {
+    return () => {
       mounted = false;
       clearAutoPlayRetries();
       if (crossfadeIntervalRef.current) {
@@ -917,12 +897,7 @@ export default function PlayerStage({
 
     setupSource();
 
-    const activeDedication =
-    playback?.dedication?.text && playback.dedication.timestamp !== dismissedDedicationTs
-      ? playback.dedication
-      : null;
-
-  return () => {
+    return () => {
       cancelled = true;
       if (videoStallTimerRef.current) {
         clearTimeout(videoStallTimerRef.current);
@@ -1057,12 +1032,7 @@ export default function PlayerStage({
         // Ignore
       }
     }, 250);
-    const activeDedication =
-    playback?.dedication?.text && playback.dedication.timestamp !== dismissedDedicationTs
-      ? playback.dedication
-      : null;
-
-  return () => clearInterval(id);
+    return () => clearInterval(id);
   }, [isDragging]);
 
   useEffect(() => {
