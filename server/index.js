@@ -3052,6 +3052,42 @@ io.on('connection', (socket) => {
     pushSystemMessage(room, `${sender} left live voice`);
   });
 
+  // -------------------------------------------------------------------------
+  // Admin-Only Live FaceTime-Style Screen Drawing (Auto-Fade Glowing Strokes)
+  // -------------------------------------------------------------------------
+  const ALLOWED_DRAW_COLORS = new Set(['#fb7185', '#38bdf8', '#facc15', '#34d399', '#f8fafc']);
+
+  socket.on('draw:stroke', (payload = {}) => {
+    const room = getAuthorizedRoom(payload);
+    if (!room) return;
+    if (!isValidAdminToken(String(payload.adminToken || '').trim())) return;
+    if (!allowEvent('draw_stroke', 2000, 140)) return;
+    const x = Number(payload.x);
+    const y = Number(payload.y);
+    const strokeId = String(payload.strokeId || '').trim().slice(0, 40);
+    if (!strokeId || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    const color = ALLOWED_DRAW_COLORS.has(payload.color) ? payload.color : '#fb7185';
+    const sender = room.participants.get(socket.id)?.name || '';
+
+    socket.to(room.id).emit('draw:stroke', {
+      strokeId,
+      x: Math.min(1, Math.max(0, x)),
+      y: Math.min(1, Math.max(0, y)),
+      color,
+      width: Math.min(8, Math.max(2, Number(payload.width) || 4)),
+      isStart: Boolean(payload.isStart),
+      isEnd: Boolean(payload.isEnd),
+      sender,
+    });
+  });
+
+  socket.on('draw:clear', (payload = {}) => {
+    const room = getAuthorizedRoom(payload);
+    if (!room) return;
+    if (!isValidAdminToken(String(payload.adminToken || '').trim())) return;
+    io.to(room.id).emit('draw:clear');
+  });
+
   socket.on('disconnect', () => {
     leaveCurrentRoom({ isDisconnect: true });
   });

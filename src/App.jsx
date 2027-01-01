@@ -88,6 +88,7 @@ export default function App() {
   const [reactions, setReactions] = useState([]);
   const [moments, setMoments] = useState([]);
   const [vibeMode, setVibeMode] = useState(false);
+  const [drawMode, setDrawMode] = useState(false);
   const [lobbyOpen, setLobbyOpen] = useState(true);
   const [toast, setToast] = useState('');
   const toastTimerRef = useRef(null);
@@ -338,6 +339,7 @@ export default function App() {
     setAdminState({ unlocked: false, brandCredit: '', profiles: [] });
     setAdminLikes([]);
     setAdminAvatars({ primary: '', secondary: '' });
+    setDrawMode(false);
     showToast('Locked');
   }
 
@@ -995,6 +997,14 @@ export default function App() {
         voiceActive={voice.voiceActive}
         voiceConnecting={voice.connecting}
         voiceMuted={voice.muted}
+        drawMode={drawMode}
+        onToggleDraw={() => {
+          if (!roomId) {
+            showToast('Join a room first to draw live');
+            return;
+          }
+          setDrawMode((v) => !v);
+        }}
         onToggleVoice={() => (voice.voiceActive ? voice.leaveVoice() : voice.joinVoice())}
         onToggleVibe={() => setVibeMode((v) => !v)}
         onOpenLobby={() => setLobbyOpen(true)}
@@ -1010,6 +1020,11 @@ export default function App() {
           selfId={self.id}
           participants={participants}
           adminUnlocked={adminState.unlocked}
+          socketRef={socketRef}
+          connected={connected}
+          roomId={roomId}
+          drawMode={drawMode}
+          onCloseDraw={() => setDrawMode(false)}
           hasPlaybackControl={hasPlaybackControl}
           hostName={hostState.enabled ? hostState.hostName : ''}
           isCurrentLiked={Boolean(

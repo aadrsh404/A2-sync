@@ -2780,6 +2780,102 @@ button {
   display: block;
 }
 
+/* Admin-Only FaceTime-Style Live Glowing Screen Drawing */
+.icon-pill-btn--draw-active {
+  background: rgba(251, 113, 133, 0.22);
+  border-color: rgba(251, 113, 133, 0.58);
+  color: #fecdd3;
+  box-shadow: 0 0 14px rgba(251, 113, 133, 0.28);
+}
+
+.live-draw-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 18;
+  pointer-events: none;
+}
+
+.live-draw-layer--active {
+  pointer-events: auto;
+}
+
+.live-draw-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  pointer-events: none;
+}
+
+.live-draw-layer--active .live-draw-canvas {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.live-draw-toolbar {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(9, 13, 22, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+}
+
+.live-draw-colors {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.draw-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.draw-swatch:hover {
+  transform: scale(1.12);
+}
+
+.draw-swatch--active {
+  transform: scale(1.16);
+  border-color: #fff;
+}
+
+.draw-tool-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.draw-tool-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.draw-tool-btn--done {
+  background: rgba(251, 113, 133, 0.24);
+  border-color: rgba(251, 113, 133, 0.45);
+  color: #fecdd3;
+}
+
 /* Host Crown Badge (Navbar + Chat avatar) */
 .icon-pill-btn--crown {
   background: rgba(251, 191, 36, 0.14);

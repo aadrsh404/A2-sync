@@ -19,6 +19,7 @@ import {
   updateMediaSessionMetadata,
   updateMediaSessionPosition,
 } from '../lib/mediaSession';
+import LiveDrawOverlay from './LiveDrawOverlay.jsx';
 
 const STARTER_VIBES = [
   {
@@ -71,6 +72,11 @@ export default function PlayerStage({
   selfId,
   participants,
   adminUnlocked,
+  socketRef = null,
+  connected = false,
+  roomId = '',
+  drawMode = false,
+  onCloseDraw,
   hasPlaybackControl = true,
   hostName = '',
   isCurrentLiked = false,
@@ -1325,6 +1331,18 @@ export default function PlayerStage({
                   </div>
                 </div>
               </div>
+            )}
+
+            {/* Admin-Only FaceTime-Style Live Glowing Screen Drawing Overlay */}
+            {adminUnlocked && socketRef && (
+              <LiveDrawOverlay
+                socketRef={socketRef}
+                connected={connected}
+                roomId={roomId}
+                adminUnlocked={adminUnlocked}
+                drawMode={drawMode}
+                onCloseDraw={onCloseDraw}
+              />
             )}
 
             {/* Floating Reactions */}

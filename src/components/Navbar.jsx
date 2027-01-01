@@ -16,6 +16,7 @@ import {
   Mic,
   MicOff,
   Crown,
+  PenTool,
   Loader2 as VoiceSpinner,
 } from 'lucide-react';
 import { extractYouTubeId } from '../lib/youtube';
@@ -52,6 +53,8 @@ export default function Navbar({
   voiceActive = false,
   voiceConnecting = false,
   voiceMuted = false,
+  drawMode = false,
+  onToggleDraw,
   onToggleVoice,
   onToggleVibe,
   onOpenLobby,
@@ -357,6 +360,16 @@ export default function Navbar({
                   <Mic size={14} />
                 )}
                 <span className="hide-xs">{voiceActive ? (voiceMuted ? 'Muted' : 'Live') : 'Voice'}</span>
+              </button>
+              <button
+                type="button"
+                className={`icon-pill-btn ${drawMode ? 'icon-pill-btn--draw-active' : ''}`}
+                onClick={onToggleDraw}
+                title={drawMode ? 'Close live screen drawing' : 'Draw live on screen'}
+                aria-label="Toggle live screen drawing"
+              >
+                <PenTool size={13} />
+                <span className="hide-xs">{drawMode ? 'Drawing' : 'Draw'}</span>
               </button>
               <button
                 type="button"
