@@ -267,7 +267,7 @@ export default function Navbar({
   return (
     <header className="navbar">
       <NavbarStars />
-      <div className="navbar-top">
+      <div className={`navbar-top ${adminState?.unlocked ? 'navbar-top--admin' : ''}`}>
         {/* Clean Brand Identity */}
         <div className="brand-group">
           <div className="logo-badge logo-badge--sm" title="A2Sync">
@@ -303,17 +303,6 @@ export default function Navbar({
 
         {/* Clean Status + Compact Actions */}
         <div className="nav-right">
-          <a
-            href="https://www.instagram.com/aaduuu__._07/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="ig-follow-pill ig-follow-pill--mobile"
-            title="Follow us on Instagram"
-            aria-label="Follow us on Instagram"
-          >
-            <Instagram size={14} className="ig-icon" />
-          </a>
-
           <div
             className={`partner-pill ${isSyncedWithPartner ? 'partner-pill--synced' : ''}`}
             role="status"
@@ -323,78 +312,91 @@ export default function Navbar({
             <span className="partner-pill-text">{partnerLabel}</span>
           </div>
 
-          {adminState?.unlocked && (
-            <>
-              {roomId && hostState?.enabled && hostState?.hostName && (
+          <div className="nav-action-cluster">
+            <a
+              href="https://www.instagram.com/aaduuu__._07/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ig-follow-pill ig-follow-pill--mobile"
+              title="Follow us on Instagram"
+              aria-label="Follow us on Instagram"
+            >
+              <Instagram size={14} className="ig-icon" />
+            </a>
+
+            {adminState?.unlocked && (
+              <>
+                {roomId && hostState?.enabled && hostState?.hostName && (
+                  <button
+                    type="button"
+                    className={`icon-pill-btn icon-pill-btn--crown ${
+                      hostState.hostId === selfId ? 'icon-pill-btn--crown-host' : ''
+                    }`}
+                    onClick={() => {
+                      if (hostState.hostId === selfId) onTransferHost?.();
+                    }}
+                    title={
+                      hostState.hostId === selfId
+                        ? 'You have playback control • tap to pass crown'
+                        : `${hostState.hostName} has playback control`
+                    }
+                  >
+                    <Crown size={13} fill="currentColor" />
+                    <span className="hide-xs">{hostState.hostName}</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  className={`icon-pill-btn icon-pill-btn--crown ${
-                    hostState.hostId === selfId ? 'icon-pill-btn--crown-host' : ''
-                  }`}
-                  onClick={() => {
-                    if (hostState.hostId === selfId) onTransferHost?.();
-                  }}
-                  title={
-                    hostState.hostId === selfId
-                      ? 'You have playback control • tap to pass crown'
-                      : `${hostState.hostName} has playback control`
-                  }
+                  className={`icon-pill-btn ${voiceActive ? 'icon-pill-btn--voice-live' : ''}`}
+                  onClick={onToggleVoice}
+                  disabled={voiceConnecting}
+                  title={voiceActive ? 'Leave live voice' : 'Join live voice'}
+                  aria-label={voiceActive ? 'Leave live voice' : 'Join live voice'}
                 >
-                  <Crown size={13} fill="currentColor" />
-                  <span className="hide-xs">{hostState.hostName}</span>
+                  {voiceConnecting ? (
+                    <VoiceSpinner size={14} className="spin" />
+                  ) : voiceActive ? (
+                    voiceMuted ? <MicOff size={14} /> : <Mic size={14} />
+                  ) : (
+                    <Mic size={14} />
+                  )}
+                  <span className="hide-xs">{voiceActive ? (voiceMuted ? 'Muted' : 'Live') : 'Voice'}</span>
                 </button>
-              )}
-              <button
-                type="button"
-                className={`icon-pill-btn ${voiceActive ? 'icon-pill-btn--voice-live' : ''}`}
-                onClick={onToggleVoice}
-                disabled={voiceConnecting}
-                title={voiceActive ? 'Leave live voice' : 'Join live voice'}
-                aria-label={voiceActive ? 'Leave live voice' : 'Join live voice'}
-              >
-                {voiceConnecting ? (
-                  <VoiceSpinner size={14} className="spin" />
-                ) : voiceActive ? (
-                  voiceMuted ? <MicOff size={14} /> : <Mic size={14} />
-                ) : (
-                  <Mic size={14} />
-                )}
-                <span className="hide-xs">{voiceActive ? (voiceMuted ? 'Muted' : 'Live') : 'Voice'}</span>
-              </button>
-              <button
-                type="button"
-                className={`icon-pill-btn ${drawMode ? 'icon-pill-btn--draw-active' : ''}`}
-                onClick={onToggleDraw}
-                title={drawMode ? 'Close live screen drawing' : 'Draw live on screen'}
-                aria-label="Toggle live screen drawing"
-              >
-                <PenTool size={13} />
-                <span className="hide-xs">{drawMode ? 'Drawing' : 'Draw'}</span>
-              </button>
-              <button
-                type="button"
-                className={`icon-pill-btn ${movieOpen ? 'icon-pill-btn--active' : ''}`}
-                onClick={() => {
-                  setMovieErr('');
-                  setMovieOpen((v) => !v);
-                }}
-                title="Watch movie link together"
-              >
-                <Film size={14} />
-                <span className="hide-xs">Movie</span>
-              </button>
-            </>
-          )}
+                <button
+                  type="button"
+                  className={`icon-pill-btn ${drawMode ? 'icon-pill-btn--draw-active' : ''}`}
+                  onClick={onToggleDraw}
+                  title={drawMode ? 'Close live screen drawing' : 'Draw live on screen'}
+                  aria-label="Toggle live screen drawing"
+                >
+                  <PenTool size={13} />
+                  <span className="hide-xs">{drawMode ? 'Drawing' : 'Draw'}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`icon-pill-btn ${movieOpen ? 'icon-pill-btn--active' : ''}`}
+                  onClick={() => {
+                    setMovieErr('');
+                    setMovieOpen((v) => !v);
+                  }}
+                  title="Watch movie link together"
+                >
+                  <Film size={14} />
+                  <span className="hide-xs">Movie</span>
+                </button>
+              </>
+            )}
 
-          <button
-            type="button"
-            className={`icon-pill-btn ${vibeMode ? 'icon-pill-btn--active' : ''}`}
-            onClick={onToggleVibe}
-            title="Toggle cozy Music Vibe Mode"
-          >
-            <Disc3 size={14} />
-            <span className="hide-xs">{vibeMode ? 'Vibe On' : 'Vibe'}</span>
-          </button>
+            <button
+              type="button"
+              className={`icon-pill-btn ${vibeMode ? 'icon-pill-btn--active' : ''}`}
+              onClick={onToggleVibe}
+              title="Toggle cozy Music Vibe Mode"
+            >
+              <Disc3 size={14} />
+              <span className="hide-xs">{vibeMode ? 'Vibe On' : 'Vibe'}</span>
+            </button>
+          </div>
 
           <button
             type="button"

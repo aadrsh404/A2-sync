@@ -182,19 +182,35 @@ export default function PlayerStage({
   const [bufferedPct, setBufferedPct] = useState(0);
   const [videoBuffering, setVideoBuffering] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isPseudoFs, setIsPseudoFs] = useState(false);
   const videoStallTimerRef = useRef(null);
 
   useEffect(() => {
     const onFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement || document.webkitFullscreenElement));
     };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setIsPseudoFs(false);
+    };
     document.addEventListener('fullscreenchange', onFsChange);
     document.addEventListener('webkitfullscreenchange', onFsChange);
+    document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('fullscreenchange', onFsChange);
       document.removeEventListener('webkitfullscreenchange', onFsChange);
+      document.removeEventListener('keydown', onKeyDown);
     };
   }, []);
+
+  useEffect(() => {
+    if (isPseudoFs) {
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.body.style.overflow = '';
+      };
+    }
+    return undefined;
+  }, [isPseudoFs]);
 
   playbackRef.current = playback;
   clockOffsetRef.current = clockOffset;
@@ -1136,42 +1152,68 @@ export default function PlayerStage({
   const latestMoment = moments[moments.length - 1] || null;
 
   function handleViewportFullscreen() {
+    // On iOS, native HTML5 video uses webkitEnterFullscreen
     if (isNativeVideo && videoElRef.current?.webkitEnterFullscreen && IS_IOS) {
       try {
         videoElRef.current.webkitEnterFullscreen();
         return;
       } catch {
-        // Fall through to container fullscreen
+        // Fall through to CSS pseudo-fullscreen
       }
     }
-    const el = viewportRef.current;
-    if (!el) return;
-    try {
-      if (document.fullscreenElement || document.webkitFullscreenElement) {
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      try {
         (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
-      } else if (el.requestFullscreen) {
-        el.requestFullscreen();
-      } else if (el.webkitRequestFullscreen) {
-        el.webkitRequestFullscreen();
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+    if (isPseudoFs) {
+      setIsPseudoFs(false);
+      return;
+    }
+    const el = viewportRef.current;
+    // iOS Safari/Brave never support requestFullscreen() on a div — use smooth edge-to-edge CSS fullscreen!
+    if (IS_IOS || !el || (!el.requestFullscreen && !el.webkitRequestFullscreen)) {
+      setIsPseudoFs(true);
+      return;
+    }
+    try {
+      const p = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => setIsPseudoFs(true));
       }
     } catch {
-      // Ignore if browser restricts fullscreen
+      setIsPseudoFs(true);
     }
   }
 
   function handleEmbedFullscreen() {
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      try {
+        (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+    if (isPseudoFs) {
+      setIsPseudoFs(false);
+      return;
+    }
     const el = embedRef.current;
-    if (!el) return;
+    if (IS_IOS || !el || (!el.requestFullscreen && !el.webkitRequestFullscreen)) {
+      setIsPseudoFs(true);
+      return;
+    }
     try {
-      if (document.fullscreenElement) {
-        document.exitFullscreen?.();
-      } else if (el.requestFullscreen) {
-        el.requestFullscreen();
-      } else if (el.webkitRequestFullscreen) {
-        el.webkitRequestFullscreen();
+      const p = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => setIsPseudoFs(true));
       }
     } catch {
-      // Ignore if browser restricts fullscreen
+      setIsPseudoFs(true);
     }
   }
 
@@ -1196,12 +1238,14 @@ export default function PlayerStage({
           />
         )}
 
-        <div className="player-card">
+        <div className={`player-card ${isPseudoFs ? 'player-card--pseudo-fs' : ''}`}>
           <div
             ref={viewportRef}
             className={`player-viewport ${
               vibeMode && hasTrack && isYouTube ? 'player-viewport--vibe' : ''
-            } ${hasTrack && isEmbed ? 'player-viewport--embed' : ''}`}
+            } ${hasTrack && isEmbed ? 'player-viewport--embed' : ''} ${
+              isPseudoFs ? 'player-viewport--pseudo-fs' : ''
+            }`}
           >
             {/* YouTube Dual-Deck Stage (Deck B only mounted on Desktop for true audio crossfade) */}
             <div className="yt-host" style={{ display: isYouTube ? 'block' : 'none' }}>
@@ -1452,10 +1496,10 @@ export default function PlayerStage({
                   type="button"
                   className="guest-fs-btn"
                   onClick={handleViewportFullscreen}
-                  title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                  title={isFullscreen || isPseudoFs ? 'Exit fullscreen' : 'Fullscreen'}
+                  aria-label={isFullscreen || isPseudoFs ? 'Exit fullscreen' : 'Fullscreen'}
                 >
-                  {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                  {isFullscreen || isPseudoFs ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
                 </button>
               </>
             )}

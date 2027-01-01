@@ -2946,6 +2946,10 @@ button {
   cursor: default;
 }
 
+.nav-action-cluster {
+  display: contents;
+}
+
 .guest-fs-btn {
   position: absolute;
   top: 10px;
@@ -2964,6 +2968,39 @@ button {
   -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
   transition: transform 0.14s ease, background 0.16s ease;
+}
+
+/* Edge-to-edge CSS fullscreen fallback (fixes iPhone Safari/Brave YouTube fullscreen!) */
+.player-card--pseudo-fs {
+  z-index: 9999 !important;
+  overflow: visible !important;
+  border: none !important;
+  border-radius: 0 !important;
+}
+
+.player-viewport--pseudo-fs {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 9999 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-height: none !important;
+  aspect-ratio: auto !important;
+  background: #000 !important;
+  border-radius: 0 !important;
+}
+
+.player-viewport--pseudo-fs .guest-fs-btn {
+  top: max(14px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+  width: 38px;
+  height: 38px;
+  background: rgba(9, 13, 22, 0.85);
+}
+
+.player-viewport--pseudo-fs .dedication-card {
+  top: max(14px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
 }
 
 .guest-fs-btn:hover {
@@ -4002,6 +4039,42 @@ button {
 
   .nav-right {
     gap: 4px;
+  }
+
+  /* On mobile when Admin is unlocked, wrap tool icons onto a clean centered mini-row so A2Sync never overlaps! */
+  .navbar-top--admin {
+    flex-wrap: wrap;
+    row-gap: 7px;
+  }
+
+  .navbar-top--admin .nav-right {
+    display: contents;
+  }
+
+  .navbar-top--admin .icon-pill-btn--rose {
+    order: 2;
+  }
+
+  .navbar-top--admin .nav-action-cluster {
+    order: 3;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .navbar-top--admin .nav-action-cluster .icon-pill-btn,
+  .navbar-top--admin .nav-action-cluster .ig-follow-pill--mobile {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border-radius: 50%;
+    justify-content: center;
   }
 
   .icon-pill-btn {
