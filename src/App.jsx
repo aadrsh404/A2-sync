@@ -302,8 +302,37 @@ export default function App() {
       }
       loadAdminLikes(data.token || '');
       loadAdminAvatars(data.token || '');
-      showToast('Unlocked');
-      return { ok: true, profiles: data.profiles || [] };
+
+      const autoName = String(data.autoName || '').trim();
+      const targetRoomId = String(data.activeRoomId || '').trim();
+      if (autoName) {
+        setSelf((s) => ({ ...s, name: autoName }));
+        try {
+          localStorage.setItem('a2sync_name', autoName);
+        } catch {
+          // Ignore
+        }
+      }
+
+      // If an active admin room exists and we're not already in a room, enter it directly!
+      if (!roomIdRef.current && targetRoomId && autoName) {
+        socketRef.current?.emit('room:join', { roomId: targetRoomId, name: autoName });
+        showToast(`Welcome ${autoName} • Joining ${targetRoomId}`);
+      } else if (data.profileSlot === 'secondary' && autoName && !roomIdRef.current) {
+        showToast(`Welcome ${autoName} • Tap Create Room`);
+      } else if (autoName) {
+        showToast(`Welcome ${autoName}`);
+      } else {
+        showToast('Unlocked');
+      }
+
+      return {
+        ok: true,
+        profiles: data.profiles || [],
+        autoName,
+        profileSlot: data.profileSlot || 'primary',
+        activeRoomId: targetRoomId || null,
+      };
     } catch {
       return { ok: false, error: 'Network error' };
     }

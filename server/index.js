@@ -1334,6 +1334,7 @@ setInterval(() => {
 // ---------------------------------------------------------------------------
 const ADMIN_SALT = 'a2sync_v1_salt';
 const DEFAULT_ADMIN_HASH = '62f76d2b2c73e0f8ef1dc93c88f66caf458fb03d6f8d2fff3026369ef509027a';
+const DEFAULT_SECONDARY_HASH = 'a81bbfabddb3c8771085567bf591f81631412108007d2b253e12bcb476d90793';
 // Store ONLY SHA-256 hashes of active session tokens with 24h expiry
 const ADMIN_SESSIONS = new Map();
 const PIN_ATTEMPTS = new Map();
@@ -1347,22 +1348,54 @@ function hashAdminPinLegacy(pin) {
   return crypto.createHash('sha256').update(`${ADMIN_SALT}:${String(pin || '').trim()}`).digest('hex');
 }
 
-// Pre-compute scrypt digest when ADMIN_PASSCODE env var is configured on host
+// Pre-compute scrypt digests when env vars are configured on host
 const ENV_PASSCODE_SCRYPT = process.env.ADMIN_PASSCODE
   ? crypto.scryptSync(String(process.env.ADMIN_PASSCODE).trim(), ADMIN_SALT, 32)
   : null;
+const ENV_SECONDARY_SCRYPT = process.env.ADMIN_PASSCODE_SECONDARY
+  ? crypto.scryptSync(String(process.env.ADMIN_PASSCODE_SECONDARY).trim(), ADMIN_SALT, 32)
+  : null;
 
-function verifyAdminPin(rawPin) {
-  const pin = String(rawPin || '').trim();
-  if (!pin || pin.length > 64) return false;
-  if (ENV_PASSCODE_SCRYPT) {
-    const candidate = crypto.scryptSync(pin, ADMIN_SALT, 32);
-    return crypto.timingSafeEqual(candidate, ENV_PASSCODE_SCRYPT);
-  }
-  const actualBuf = Buffer.from(hashAdminPinLegacy(pin), 'hex');
-  const expectedBuf = Buffer.from(DEFAULT_ADMIN_HASH, 'hex');
+function timingSafeHexMatch(actualHex, expectedHex) {
+  const actualBuf = Buffer.from(actualHex, 'hex');
+  const expectedBuf = Buffer.from(expectedHex, 'hex');
   if (actualBuf.length !== expectedBuf.length) return false;
   return crypto.timingSafeEqual(actualBuf, expectedBuf);
+}
+
+/**
+ * Returns 'primary', 'secondary', or null based on server-side hashed PINs.
+ */
+function resolveAdminPinSlot(rawPin) {
+  const pin = String(rawPin || '').trim();
+  if (!pin || pin.length > 64) return null;
+
+  if (ENV_PASSCODE_SCRYPT) {
+    const candidate = crypto.scryptSync(pin, ADMIN_SALT, 32);
+    if (crypto.timingSafeEqual(candidate, ENV_PASSCODE_SCRYPT)) return 'primary';
+  } else if (timingSafeHexMatch(hashAdminPinLegacy(pin), DEFAULT_ADMIN_HASH)) {
+    return 'primary';
+  }
+
+  if (ENV_SECONDARY_SCRYPT) {
+    const candidate = crypto.scryptSync(pin, ADMIN_SALT, 32);
+    if (crypto.timingSafeEqual(candidate, ENV_SECONDARY_SCRYPT)) return 'secondary';
+  } else if (timingSafeHexMatch(hashAdminPinLegacy(pin), DEFAULT_SECONDARY_HASH)) {
+    return 'secondary';
+  }
+
+  return null;
+}
+
+function findActiveAdminRoomId() {
+  let best = null;
+  for (const room of rooms.values()) {
+    if (!room.hostControlEnabled || room.participants.size === 0) continue;
+    if (!best || (room.lastActiveAt || 0) > (best.lastActiveAt || 0)) {
+      best = room;
+    }
+  }
+  return best ? best.id : null;
 }
 
 function extractAdminToken(req) {
@@ -1442,7 +1475,8 @@ app.post('/api/admin/unlock', (req, res) => {
   }
 
   const pin = String(req.body?.pin || '').trim();
-  if (!verifyAdminPin(pin)) {
+  const profileSlot = resolveAdminPinSlot(pin);
+  if (!profileSlot) {
     rec.count += 1;
     globalFailedPinWindow.count += 1;
     PIN_ATTEMPTS.set(ip, rec);
@@ -1452,8 +1486,13 @@ app.post('/api/admin/unlock', (req, res) => {
 
   PIN_ATTEMPTS.delete(ip);
   const token = crypto.randomBytes(32).toString('hex');
+  const payload = getAdminPayload();
+  const autoName = profileSlot === 'secondary' ? payload.profiles[1] : payload.profiles[0];
+  const activeRoomId = findActiveAdminRoomId();
+
   ADMIN_SESSIONS.set(hashToken(token), {
     role: 'admin',
+    profileSlot,
     createdAt: now,
     expiresAt: now + ADMIN_SESSION_TTL_MS,
   });
@@ -1461,8 +1500,15 @@ app.post('/api/admin/unlock', (req, res) => {
     const oldest = ADMIN_SESSIONS.keys().next().value;
     ADMIN_SESSIONS.delete(oldest);
   }
-  logSecurityEvent('admin_login_success', { ip, detail: 'Admin session issued', severity: 'info' });
-  res.json({ ...getAdminPayload(), token, expiresInMs: ADMIN_SESSION_TTL_MS });
+  logSecurityEvent('admin_login_success', { ip, detail: `Admin session issued (${profileSlot})`, severity: 'info' });
+  res.json({
+    ...payload,
+    token,
+    profileSlot,
+    autoName,
+    activeRoomId,
+    expiresInMs: ADMIN_SESSION_TTL_MS,
+  });
 });
 
 app.post('/api/admin/logout', (req, res) => {

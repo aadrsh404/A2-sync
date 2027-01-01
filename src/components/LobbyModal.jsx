@@ -141,9 +141,14 @@ export default function LobbyModal({
       setPinMode(false);
       setPin('');
       setPinError('');
-      // Clear default name so the freshly revealed profile picker stands out
-      if (!selfName && result.profiles?.[0]) {
+      // Auto-select the profile tied to the entered PIN
+      if (result.autoName) {
+        setName(result.autoName);
+      } else if (!selfName && result.profiles?.[0]) {
         setName(result.profiles[0]);
+      }
+      if (result.activeRoomId) {
+        setJoinCode(result.activeRoomId);
       }
     } else {
       setPinError(result?.error || 'Incorrect PIN');
