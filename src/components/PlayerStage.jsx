@@ -659,7 +659,16 @@ export default function PlayerStage({
               if (curTime > 0.15) {
                 clearAutoPlayRetries();
               }
-              if (!suppressEmitRef.current && !playbackRef.current?.isPlaying && hasPlaybackControlRef.current) {
+              if (!hasPlaybackControlRef.current) {
+                // Keep guest strictly locked to Host's paused state
+                if (!playbackRef.current?.isPlaying && !suppressEmitRef.current) {
+                  try {
+                    event.target.pauseVideo?.();
+                  } catch {
+                    // Ignore
+                  }
+                }
+              } else if (!suppressEmitRef.current && !playbackRef.current?.isPlaying) {
                 callbacksRef.current.onPlayEmit?.(curTime);
               }
             } else if (event.data === YTState.CUED || event.data === YTState.UNSTARTED) {
@@ -678,7 +687,28 @@ export default function PlayerStage({
               // Ignore the transient PAUSED event emitted by our silent pause->play unstick nudge
               if (nudgingRef.current) return;
               setLocalPlaying(false);
-              if (!suppressEmitRef.current && playbackRef.current?.isPlaying && hasPlaybackControlRef.current) {
+              if (!hasPlaybackControlRef.current) {
+                // Non-host device: if Host is playing and page is visible, keep playing without allowing local pause!
+                if (
+                  playbackRef.current?.isPlaying &&
+                  !suppressEmitRef.current &&
+                  document.visibilityState === 'visible'
+                ) {
+                  setTimeout(() => {
+                    if (
+                      playbackRef.current?.isPlaying &&
+                      !hasPlaybackControlRef.current &&
+                      document.visibilityState === 'visible'
+                    ) {
+                      try {
+                        event.target.playVideo?.();
+                      } catch {
+                        // Ignore
+                      }
+                    }
+                  }, 250);
+                }
+              } else if (!suppressEmitRef.current && playbackRef.current?.isPlaying) {
                 clearAutoPlayRetries();
                 callbacksRef.current.onPauseEmit?.(Number(event.target.getCurrentTime?.() || 0));
               }
@@ -986,23 +1016,26 @@ export default function PlayerStage({
   useEffect(() => {
     return registerMediaSessionHandlers({
       onPlay: () => {
+        if (!hasPlaybackControlRef.current) return;
         const t = Number(playerRef.current?.getCurrentTime?.() || localTime || 0);
         playerRef.current?.playVideo?.();
         onPlayEmit(t);
       },
       onPause: () => {
+        if (!hasPlaybackControlRef.current) return;
         const t = Number(playerRef.current?.getCurrentTime?.() || localTime || 0);
         playerRef.current?.pauseVideo?.();
         onPauseEmit(t);
       },
       onSeekTo: (seekTime) => {
+        if (!hasPlaybackControlRef.current) return;
         playerRef.current?.seekTo?.(seekTime, true);
         setLocalTime(seekTime);
         onSeekEmit(seekTime);
       },
-      onNextTrack: queueCount > 0 || radioMode ? onNextEmit : null,
+      onNextTrack: hasPlaybackControlRef.current && (queueCount > 0 || radioMode) ? onNextEmit : null,
     });
-  }, [localTime, queueCount, radioMode]);
+  }, [localTime, queueCount, radioMode, hasPlaybackControl]);
 
   function handleTogglePlayPause() {
     if (!playback?.videoId || isEmbed) return;
@@ -1140,7 +1173,7 @@ export default function PlayerStage({
                 <video
                   ref={videoElRef}
                   className="movie-video-el"
-                  controls
+                  controls={hasPlaybackControl}
                   playsInline
                   preload="auto"
                   onLoadedMetadata={(e) => {
@@ -1203,7 +1236,20 @@ export default function PlayerStage({
                   }}
                   onPause={(e) => {
                     setLocalPlaying(false);
-                    if (!suppressEmitRef.current && playbackRef.current?.isPlaying) {
+                    if (!hasPlaybackControlRef.current) {
+                      if (
+                        playbackRef.current?.isPlaying &&
+                        !suppressEmitRef.current &&
+                        document.visibilityState === 'visible'
+                      ) {
+                        const v = e.currentTarget;
+                        setTimeout(() => {
+                          if (playbackRef.current?.isPlaying && !hasPlaybackControlRef.current) {
+                            v.play?.().catch(() => {});
+                          }
+                        }, 250);
+                      }
+                    } else if (!suppressEmitRef.current && playbackRef.current?.isPlaying) {
                       onPauseEmit(Number(e.currentTarget.currentTime || 0));
                     }
                   }}
@@ -1331,6 +1377,18 @@ export default function PlayerStage({
                   </div>
                 </div>
               </div>
+            )}
+
+            {/* Guest Lock Shield: prevents tapping YouTube/movie directly to pause locally */}
+            {hasTrack && !hasPlaybackControl && (isYouTube || isNativeVideo) && (
+              <div
+                className="guest-playback-shield"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!isNativeVideo && !playerRef.current?.getPlayerState) return;
+                }}
+                aria-hidden="true"
+              />
             )}
 
             {/* Admin-Only FaceTime-Style Live Glowing Screen Drawing Overlay */}
@@ -1541,37 +1599,38 @@ export default function PlayerStage({
                   >
                     <RefreshCw size={13} />
                   </button>
-                  <button
-                    type="button"
-                    className="ctrl-btn ctrl-btn--primary"
-                    onClick={handleTogglePlayPause}
-                    style={!hasPlaybackControl ? { opacity: 0.48 } : undefined}
-                    title={
-                      hasPlaybackControl
-                        ? playback.isPlaying
-                          ? 'Pause'
-                          : 'Play'
-                        : `Only ${hostName || 'host'} controls play/pause`
-                    }
-                    aria-label={playback.isPlaying ? 'Pause' : 'Play'}
-                  >
-                    {playback.isPlaying ? (
-                      <Pause size={16} fill="currentColor" />
-                    ) : (
-                      <Play size={16} fill="currentColor" style={{ marginLeft: 1 }} />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    className="ctrl-btn"
-                    onClick={onNextEmit}
-                    disabled={queueCount === 0 && !radioMode}
-                    style={{ opacity: queueCount === 0 && !radioMode ? 0.35 : 1 }}
-                    title={queueCount > 0 ? 'Next in queue' : 'Next similar song (Radio)'}
-                    aria-label="Next song"
-                  >
-                    <SkipForward size={14} />
-                  </button>
+                  {hasPlaybackControl ? (
+                    <>
+                      <button
+                        type="button"
+                        className="ctrl-btn ctrl-btn--primary"
+                        onClick={handleTogglePlayPause}
+                        title={playback.isPlaying ? 'Pause' : 'Play'}
+                        aria-label={playback.isPlaying ? 'Pause' : 'Play'}
+                      >
+                        {playback.isPlaying ? (
+                          <Pause size={16} fill="currentColor" />
+                        ) : (
+                          <Play size={16} fill="currentColor" style={{ marginLeft: 1 }} />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="ctrl-btn"
+                        onClick={onNextEmit}
+                        disabled={queueCount === 0 && !radioMode}
+                        style={{ opacity: queueCount === 0 && !radioMode ? 0.35 : 1 }}
+                        title={queueCount > 0 ? 'Next in queue' : 'Next similar song (Radio)'}
+                        aria-label="Next song"
+                      >
+                        <SkipForward size={14} />
+                      </button>
+                    </>
+                  ) : (
+                    <span className="guest-locked-pill" title={`Only ${hostName || 'Host'} controls play, pause & next`}>
+                      🔒 Host
+                    </span>
+                  )}
                   <button
                     type="button"
                     className={`ctrl-btn ${vibeMode ? 'ctrl-btn--active' : ''}`}
@@ -1592,6 +1651,7 @@ export default function PlayerStage({
                     className="seek-slider"
                     min={0}
                     max={Math.floor(duration)}
+                    disabled={!hasPlaybackControl}
                     value={Math.min(Math.floor(localTime), Math.floor(duration))}
                     style={
                       isNativeVideo && duration > 0

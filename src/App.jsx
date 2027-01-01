@@ -834,6 +834,11 @@ export default function App() {
       setLobbyOpen(true);
       return;
     }
+    if (hostState.enabled && hostState.hostId && hostState.hostId !== self.id) {
+      handleQueueAdd(track);
+      showToast(`Only ${hostState.hostName || 'host'} can play directly — added to queue`);
+      return;
+    }
     let adminToken = '';
     try {
       adminToken = localStorage.getItem('a2sync_admin_token') || '';
@@ -925,6 +930,10 @@ export default function App() {
 
   function handleNextEmit() {
     if (!roomId) return;
+    if (hostState.enabled && hostState.hostId && hostState.hostId !== self.id) {
+      showToast(`Only ${hostState.hostName || 'host'} controls next song`);
+      return;
+    }
     socketRef.current?.emit('queue:playNext', { roomId });
   }
 
@@ -946,6 +955,10 @@ export default function App() {
 
   function handlePlayQueueItem(queueId) {
     if (!roomId) return;
+    if (hostState.enabled && hostState.hostId && hostState.hostId !== self.id) {
+      showToast(`Only ${hostState.hostName || 'host'} controls playback`);
+      return;
+    }
     socketRef.current?.emit('queue:playNext', { roomId, queueId });
   }
 
