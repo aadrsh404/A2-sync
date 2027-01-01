@@ -2990,6 +2990,30 @@ button {
   border-radius: 0 !important;
 }
 
+/* Auto-rotate into full edge-to-edge Landscape when tapping Fullscreen in portrait mode (works even with iPhone Orientation Lock ON!) */
+@media (orientation: portrait) and (max-width: 720px) {
+  .player-viewport--pseudo-fs {
+    top: 50% !important;
+    left: 50% !important;
+    right: auto !important;
+    bottom: auto !important;
+    width: 100dvh !important;
+    height: 100vw !important;
+    transform: translate(-50%, -50%) rotate(90deg) !important;
+    transform-origin: center center !important;
+  }
+
+  .player-viewport--pseudo-fs .guest-fs-btn {
+    top: 14px;
+    right: max(18px, env(safe-area-inset-top));
+  }
+
+  .player-viewport--pseudo-fs .dedication-card {
+    top: 14px;
+    left: max(18px, env(safe-area-inset-bottom));
+  }
+}
+
 .player-viewport--pseudo-fs .guest-fs-btn {
   top: max(14px, env(safe-area-inset-top));
   right: max(14px, env(safe-area-inset-right));
@@ -4044,7 +4068,7 @@ button {
   /* On mobile when Admin is unlocked, wrap tool icons onto a clean centered mini-row so A2Sync never overlaps! */
   .navbar-top--admin {
     flex-wrap: wrap;
-    row-gap: 7px;
+    row-gap: 4px;
   }
 
   .navbar-top--admin .nav-right {
@@ -4061,8 +4085,8 @@ button {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 9px;
-    padding: 4px 10px;
+    gap: 8px;
+    padding: 2px 8px;
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(255, 255, 255, 0.08);
@@ -4070,32 +4094,32 @@ button {
 
   .navbar-top--admin .nav-action-cluster .icon-pill-btn,
   .navbar-top--admin .nav-action-cluster .ig-follow-pill--mobile {
-    width: 30px;
-    height: 30px;
+    width: 27px;
+    height: 27px;
     padding: 0;
     border-radius: 50%;
     justify-content: center;
   }
 
   .icon-pill-btn {
-    height: 29px;
+    height: 28px;
     padding: 0 8px;
     font-size: 10.5px;
     gap: 4px;
   }
 
   .navbar-search-row {
-    margin: 6px auto 0;
+    margin: 4px auto 0;
   }
 
   .search-box {
-    height: 36px;
+    height: 33px;
     padding: 0 4px 0 11px;
     gap: 6px;
   }
 
   .search-submit-btn {
-    height: 28px;
+    height: 26px;
     padding: 0 10px;
     font-size: 11px;
   }
@@ -4106,8 +4130,8 @@ button {
   }
 
   .mobile-partner-strip {
-    margin: 5px auto 0;
-    padding: 2.5px 10px;
+    margin: 3px auto 0;
+    padding: 2px 10px;
     font-size: 10px;
     gap: 5px;
   }
@@ -4119,8 +4143,8 @@ button {
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    gap: 7px;
-    padding: 7px calc(8px + var(--safe-right)) 6px calc(8px + var(--safe-left));
+    gap: 5px;
+    padding: 5px calc(8px + var(--safe-right)) 4px calc(8px + var(--safe-left));
     align-items: stretch;
   }
 
@@ -4142,9 +4166,9 @@ button {
     border-radius: 16px;
   }
 
-  /* Cap video height on shorter iPhone screens so chat always stays roomy */
+  /* Compact video height on mobile so Chat panel stays tall & spacious without scrolling */
   .player-viewport {
-    max-height: 27dvh;
+    max-height: 20.5dvh;
     aspect-ratio: 16 / 9;
     margin: 0 auto;
   }
@@ -4243,7 +4267,7 @@ button {
 
   /* Single crisp centered reaction row directly under player */
   .under-player-bar {
-    margin-top: 5px;
+    margin-top: 3px;
     justify-content: center;
   }
 
@@ -4251,18 +4275,18 @@ button {
     width: 100%;
     justify-content: center;
     flex-wrap: nowrap;
-    gap: 5px;
+    gap: 4px;
   }
 
   .reaction-pill-row {
-    padding: 2px 4px;
+    padding: 1px 4px;
     gap: 1px;
   }
 
   .reaction-btn {
-    width: 29px;
-    height: 29px;
-    font-size: 15px;
+    width: 27px;
+    height: 27px;
+    font-size: 14px;
   }
 
   .moment-btn-group {
@@ -4270,9 +4294,9 @@ button {
   }
 
   .moment-pill-btn {
-    width: 31px;
-    height: 31px;
-    font-size: 15px;
+    width: 28px;
+    height: 28px;
+    font-size: 14px;
   }
 
   /* Side panel stretches cleanly to fill ALL remaining height â€” internal scroll only! */

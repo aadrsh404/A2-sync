@@ -187,7 +187,15 @@ export default function PlayerStage({
 
   useEffect(() => {
     const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement || document.webkitFullscreenElement));
+      const active = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      setIsFullscreen(active);
+      if (!active) {
+        try {
+          window.screen?.orientation?.unlock?.();
+        } catch {
+          // Ignore on browsers that don't support unlock
+        }
+      }
     };
     const onKeyDown = (e) => {
       if (e.key === 'Escape') setIsPseudoFs(false);
@@ -1181,8 +1189,14 @@ export default function PlayerStage({
     }
     try {
       const p = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen();
-      if (p && typeof p.catch === 'function') {
-        p.catch(() => setIsPseudoFs(true));
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          try {
+            window.screen?.orientation?.lock?.('landscape')?.catch?.(() => {});
+          } catch {
+            // Ignore if orientation lock unavailable
+          }
+        }).catch(() => setIsPseudoFs(true));
       }
     } catch {
       setIsPseudoFs(true);
@@ -1209,8 +1223,14 @@ export default function PlayerStage({
     }
     try {
       const p = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen();
-      if (p && typeof p.catch === 'function') {
-        p.catch(() => setIsPseudoFs(true));
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          try {
+            window.screen?.orientation?.lock?.('landscape')?.catch?.(() => {});
+          } catch {
+            // Ignore if orientation lock unavailable
+          }
+        }).catch(() => setIsPseudoFs(true));
       }
     } catch {
       setIsPseudoFs(true);
