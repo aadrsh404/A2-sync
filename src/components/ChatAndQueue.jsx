@@ -413,8 +413,27 @@ export default function ChatAndQueue({
                     {showChatAvatar && (
                       <div className={`chat-avatar-wrap ${isMsgFromHost ? 'chat-avatar-wrap--host' : ''}`}>
                         {isMsgFromHost && (
-                          <span className="chat-host-crown" title={`${msg.sender} has playback control`} aria-label="Host">
-                            👑
+                          <span
+                            className="chat-host-crown"
+                            title={`${msg.sender} has playback control`}
+                            aria-label="Host"
+                          >
+                            <svg viewBox="0 0 24 20" width="16" height="13" fill="none" aria-hidden="true">
+                              <path
+                                d="M2.5 16L1.2 5.5L7.4 10L12 2.4L16.6 10L22.8 5.5L21.5 16C21.3 17.1 20.4 18 19.2 18H4.8C3.6 18 2.7 17.1 2.5 16Z"
+                                fill="#facc15"
+                                stroke="#090d16"
+                                strokeWidth="1.6"
+                                strokeLinejoin="round"
+                              />
+                              <path
+                                d="M4.5 15.2H19.5"
+                                stroke="#fef08a"
+                                strokeWidth="1.2"
+                                strokeLinecap="round"
+                                opacity="0.85"
+                              />
+                            </svg>
                           </span>
                         )}
                         <div
