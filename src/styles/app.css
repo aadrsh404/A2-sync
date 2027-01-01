@@ -2789,6 +2789,34 @@ button {
   cursor: default;
 }
 
+.guest-fs-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 22;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #f8fafc;
+  background: rgba(9, 13, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  transition: transform 0.14s ease, background 0.16s ease;
+}
+
+.guest-fs-btn:hover {
+  background: rgba(9, 13, 22, 0.92);
+}
+
+.guest-fs-btn:active {
+  transform: scale(0.92);
+}
+
 .guest-locked-pill {
   display: inline-flex;
   align-items: center;

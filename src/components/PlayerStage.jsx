@@ -12,6 +12,8 @@ import {
   Radio,
   Shuffle,
   Sun,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import { formatTime, getThumbnailUrl, loadYouTubeAPI } from '../lib/youtube';
 import {
@@ -110,6 +112,7 @@ export default function PlayerStage({
 }) {
   const hostRef = useRef(null);
   const hostRefB = useRef(null);
+  const viewportRef = useRef(null);
   const videoElRef = useRef(null);
   const embedRef = useRef(null);
   const hlsRef = useRef(null);
@@ -166,7 +169,20 @@ export default function PlayerStage({
   const [visualDissolve, setVisualDissolve] = useState(false);
   const [bufferedPct, setBufferedPct] = useState(0);
   const [videoBuffering, setVideoBuffering] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const videoStallTimerRef = useRef(null);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement || document.webkitFullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
+  }, []);
 
   playbackRef.current = playback;
   clockOffsetRef.current = clockOffset;
@@ -1104,6 +1120,30 @@ export default function PlayerStage({
   const partnerOnline = participants.length >= 2;
   const latestMoment = moments[moments.length - 1] || null;
 
+  function handleViewportFullscreen() {
+    if (isNativeVideo && videoElRef.current?.webkitEnterFullscreen && IS_IOS) {
+      try {
+        videoElRef.current.webkitEnterFullscreen();
+        return;
+      } catch {
+        // Fall through to container fullscreen
+      }
+    }
+    const el = viewportRef.current;
+    if (!el) return;
+    try {
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
+      } else if (el.requestFullscreen) {
+        el.requestFullscreen();
+      } else if (el.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen();
+      }
+    } catch {
+      // Ignore if browser restricts fullscreen
+    }
+  }
+
   function handleEmbedFullscreen() {
     const el = embedRef.current;
     if (!el) return;
@@ -1138,6 +1178,7 @@ export default function PlayerStage({
 
         <div className="player-card">
           <div
+            ref={viewportRef}
             className={`player-viewport ${
               vibeMode && hasTrack && isYouTube ? 'player-viewport--vibe' : ''
             } ${hasTrack && isEmbed ? 'player-viewport--embed' : ''}`}
@@ -1381,14 +1422,22 @@ export default function PlayerStage({
 
             {/* Guest Lock Shield: prevents tapping YouTube/movie directly to pause locally */}
             {hasTrack && !hasPlaybackControl && (isYouTube || isNativeVideo) && (
-              <div
-                className="guest-playback-shield"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (!isNativeVideo && !playerRef.current?.getPlayerState) return;
-                }}
-                aria-hidden="true"
-              />
+              <>
+                <div
+                  className="guest-playback-shield"
+                  onClick={(e) => e.stopPropagation()}
+                  aria-hidden="true"
+                />
+                <button
+                  type="button"
+                  className="guest-fs-btn"
+                  onClick={handleViewportFullscreen}
+                  title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                >
+                  {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                </button>
+              </>
             )}
 
             {/* Admin-Only FaceTime-Style Live Glowing Screen Drawing Overlay */}
